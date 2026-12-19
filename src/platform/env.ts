@@ -24,20 +24,26 @@ function log(level: 'info' | 'warn' | 'error', message: string): void {
 export async function httpFetch(
   url: string,
   init?: RequestInit,
+  streaming = false,
 ): Promise<Response> {
   if (isTauri) {
     const mod = await import('@tauri-apps/plugin-http');
-    // Tauri plugin-http v2 对 AbortSignal 有缺陷：连接失败时会在 Promise 链之外
-    // 内部 reject "resource id X is invalid"，变为 UnhandledRejection 拖垮整个应用。
-    // 不透传 signal，并把底层错误归一化为普通 Error 以可控方式抛出。
-    const { signal: _signal, ...restInit } = (init ?? {}) as RequestInit & {
-      signal?: AbortSignal;
-    };
-    const tauriInit = { ...restInit };
-    return mod.fetch(url, tauriInit as never).catch((e: unknown) => {
+    // Only opt in model streams. The pinned Rust plugin makes late aborts
+    // idempotent and wakes pending body reads even if no more tokens arrive.
+    const { signal, ...restInit } = init ?? {};
+    const tauriInit = streaming && signal ? { ...restInit, signal } : restInit;
+    const response = await mod.fetch(url, tauriInit as never).catch((e: unknown) => {
+      if (streaming) signal?.throwIfAborted();
       const msg = e instanceof Error ? e.message : String(e);
       throw new Error(`HTTP 请求失败（plugin-http）：${msg}`);
     });
+    // Abort can race the handoff between fetch_send and registering the
+    // plugin body listener. Close the newly returned response in that gap.
+    if (streaming && signal?.aborted) {
+      await response.body?.cancel().catch(() => undefined);
+      signal.throwIfAborted();
+    }
+    return response;
   }
   return window.fetch(url, init);
 }
@@ -87,19 +93,17 @@ export async function openDirDialog(): Promise<string | null> {
 
 /**
  * 游离工作流的默认存放位置：未指定时使用。
- * Tauri 下落到「文档/SlimeMold/未归类/」，浏览器退化为固定逻辑名。
+ * 桌面端优先用文档目录；精简 Linux 桌面可能没有 XDG_DOCUMENTS_DIR，
+ * 此时改用用户主目录。只有浏览器能用相对逻辑名，不能将它交给原生文件 API。
  */
 export async function defaultStandaloneDir(): Promise<string> {
-  if (isTauri) {
-    try {
-      const { documentDir } = await import('@tauri-apps/api/path');
-      const docs = await documentDir();
-      return `${docs}/SlimeMold/${UNCLASSIFIED_FOLDER}`.replace(/\\/g, '/');
-    } catch {
-      return `SlimeMold/${UNCLASSIFIED_FOLDER}`;
-    }
-  }
-  return `SlimeMold/${UNCLASSIFIED_FOLDER}`;
+  const relative = `SlimeMold/${UNCLASSIFIED_FOLDER}`;
+  if (!isTauri) return relative;
+  const { documentDir, homeDir } = await import('@tauri-apps/api/path');
+  const docs = await documentDir().catch(() => null);
+  const base = docs || await homeDir();
+  if (!base) throw new Error('Tauri returned no document or home directory');
+  return `${base.replace(/\\/g, '/').replace(/\/+$/, '')}/${relative}`;
 }
 
 /**

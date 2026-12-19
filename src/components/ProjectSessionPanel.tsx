@@ -1,3 +1,4 @@
+import { findSourceMessage } from '../projectControl/sourceMessage';
 import {
   ArrowRight,
   TriangleAlert,
@@ -5,8 +6,6 @@ import {
 import { useWorkflowStore } from '../store/workflowStore';
 import { useViewStore } from '../store/viewStore';
 import { useT } from '../i18n/useT';
-import type { DomainEvent } from '../domain/contracts';
-import { recordProjectEvents } from '../projectControl/eventBuffer';
 import { projectWorkerRecoveryActions } from '../projectControl/workerRecoveryCapabilityProjection';
 import type { WorkerRunRecoveryDecision } from '../projectControl/workerSideEffects';
 import type { MasterResponse } from '../projectControl/master';
@@ -14,6 +13,7 @@ import { selectLatestWorkerRun } from '../projectControl/workerRunOrchestrationP
 import type { ProjectControlSnapshot, ProjectSession } from '../projectControl/types';
 import type { WorkerRuntime } from '../projectControl/workerRunCoordinator';
 import ProjectSessionPanelView from './projectSession/ProjectSessionPanelView';
+import { persistControlMutation } from './projectSession/persistControlMutation';
 import useProjectSessionConversation from './projectSession/useProjectSessionConversation';
 import useProjectSessionOrchestrationActions from './projectSession/useProjectSessionOrchestrationActions';
 import useProjectSessionPlanningActions from './projectSession/useProjectSessionPlanningActions';
@@ -21,6 +21,8 @@ import useProjectSessionWorkerActions from './projectSession/useProjectSessionWo
 
 interface ProjectSessionPanelProps {
   sessionId: string;
+  sourceMessage?: { id: string };
+  autoStart?: boolean;
   onBackHome: () => void;
   onOpenAdvanced: () => void;
   onOpenIssues?: () => void;
@@ -42,17 +44,6 @@ function findSession(snapshot: ProjectControlSnapshot, sessionId: string): Proje
   return snapshot.sessions.find((session) => session.id === sessionId) ?? null;
 }
 
-async function persistControlMutation(
-  projectId: string,
-  snapshot: ProjectControlSnapshot,
-  events: readonly DomainEvent[],
-): Promise<void> {
-  recordProjectEvents(projectId, events);
-  const store = useWorkflowStore.getState();
-  store.setProjectControl(snapshot);
-  if (store.projectPath) await store.saveProject();
-}
-
 function responseQuestions(
   session: ProjectSession,
   response: MasterResponse | null,
@@ -70,6 +61,8 @@ function responseQuestions(
 
 export default function ProjectSessionPanel({
   sessionId,
+  autoStart,
+  sourceMessage,
   onBackHome,
   onOpenAdvanced,
   onOpenIssues,
@@ -142,6 +135,7 @@ export default function ProjectSessionPanel({
     handleGenerateArchitecture,
   } = useProjectSessionConversation({
     sessionId,
+    autoStart,
     session,
     currentBrief,
     currentArchitecture,
@@ -216,6 +210,7 @@ export default function ProjectSessionPanel({
       projectName={projectName}
       projectDirty={projectDirty}
       projectControl={projectControl}
+      sourceMessage={sourceMessage && findSourceMessage(projectControl, session.projectId, session.id, sourceMessage.id) ? sourceMessage : undefined}
       session={session}
       sessionStatusLabel={t(sessionStatusKey(session.status))}
       currentBrief={currentBrief}

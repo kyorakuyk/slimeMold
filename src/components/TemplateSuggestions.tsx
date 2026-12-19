@@ -3,6 +3,7 @@ import { History, Lightbulb, Sparkles, Plus, ChevronDown, ChevronRight } from 'l
 import { useWorkflowStore } from '../store/workflowStore';
 import { getNodeDef } from '../store/registryStore';
 import { useT } from '../i18n/useT';
+import { isReplayLocked } from '../app/replayLock';
 import type { FlowNode, FlowEdge } from '../types/graph';
 
 /** 一条历史推荐模板：从多次成功运行中挖掘出的高频节点链 */
@@ -24,6 +25,7 @@ interface SuggestTemplate {
  */
 export default function TemplateSuggestions() {
   const t = useT('panels');
+  const replayLocked = isReplayLocked();
   const runHistory = useWorkflowStore((s) => s.runHistory);
   const loadGraph = useWorkflowStore((s) => s.loadGraph);
   const [open, setOpen] = useState(true);
@@ -88,6 +90,7 @@ export default function TemplateSuggestions() {
   }
 
   const buildDraftFrom = (tpl: SuggestTemplate) => {
+    if (isReplayLocked()) return;
     const nodes: FlowNode[] = [];
     const edges: FlowEdge[] = [];
     const ids: string[] = [];
@@ -165,6 +168,7 @@ export default function TemplateSuggestions() {
                 <span>{(tpl.avgDurationMs / 1000).toFixed(1)}s</span>
               </div>
               <button
+                disabled={replayLocked}
                 onClick={() => buildDraftFrom(tpl)}
                 className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-md py-1 text-[11px] font-medium transition-colors"
                 style={{ background: 'var(--sm-accent)', color: '#fff' }}

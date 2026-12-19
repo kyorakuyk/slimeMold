@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import i18n from '../i18n';
+import { setReplayLocked } from '../app/replayLock';
 
 const mocks = vi.hoisted(() => ({
   registry: {
@@ -23,7 +24,7 @@ vi.mock('../store/workflowStore', () => ({
   }),
 }));
 
-import { applyWorkflowFile } from './workflowIO';
+import { applyWorkflowFile, openWorkflowFromText } from './workflowIO';
 
 const workflowText = JSON.stringify({
   version: 1,
@@ -40,11 +41,26 @@ const workflowText = JSON.stringify({
 });
 
 beforeEach(() => {
+  setReplayLocked(false);
   mocks.registry.defs = {};
   mocks.registry.register.mockClear();
   mocks.workflow.addLog.mockClear();
   mocks.workflow.loadGraph.mockClear();
   mocks.setState.mockClear();
+});
+
+it('refuses workflow imports at both shared entry points while replay is locked', async () => {
+  setReplayLocked(true);
+
+  expect(() => applyWorkflowFile(workflowText, 'fixture.workflow.json')).toThrow();
+  await expect(openWorkflowFromText('fixture.workflow.json', workflowText)).resolves.toBe(false);
+  expect(mocks.registry.register).not.toHaveBeenCalled();
+  expect(mocks.workflow.loadGraph).not.toHaveBeenCalled();
+  expect(mocks.setState).not.toHaveBeenCalled();
+
+  setReplayLocked(false);
+  await expect(openWorkflowFromText('fixture.workflow.json', workflowText)).resolves.toBe(true);
+  expect(mocks.workflow.loadGraph).toHaveBeenCalledOnce();
 });
 
 it('uses locale-appropriate punctuation in missing node type details', async () => {

@@ -218,6 +218,7 @@
   <string name="log.workflowFileDrop.opened">已从拖入的文件打开 {{count}} 个工作流</string>
   <string name="log.workflowFileDrop.opened_one">已从拖入的文件打开 {{count}} 个工作流</string>
   <string name="log.workflowFileDrop.opened_other">已从拖入的文件打开 {{count}} 个工作流</string>
+  <string name="log.workflowFileDrop.replayBlocked">回放期间不能导入工作流，请回到实时视图后再试</string>
   <string name="log.workflowGroup.noSelection">请先选中要编组的节点</string>
   <string name="log.workflowGroup.created">已把 {{count}} 个节点编为「{{groupName}}」（子图：{{subgraphName}}）</string>
   <string name="log.workflowGroup.created_one">已把 {{count}} 个节点编为「{{groupName}}」（子图：{{subgraphName}}）</string>

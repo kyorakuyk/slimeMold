@@ -28,6 +28,7 @@ export type ProjectSessionPanelViewProps = {
   projectDirty: boolean;
   projectControl: ProjectControlSnapshot;
   session: ProjectSession;
+  sourceMessage?: { id: string };
   sessionStatusLabel: string;
   currentBrief: ProjectBrief | null;
   currentArchitecture: ProjectArchitecture | null;

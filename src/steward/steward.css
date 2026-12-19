@@ -1,0 +1,7 @@
+.sm-stewards input { background:var(--desk-paper); color:inherit; min-width:0; width:100%; border:1px solid var(--sm-line); border-radius:.4rem; padding:.5rem .65rem; }
+.sm-stewards details { margin:.7rem 0; }
+.sm-stewards summary { cursor:pointer; font-weight:600; }
+.sm-stewards code { display:block; white-space:pre-wrap; overflow-wrap:anywhere; margin:.3rem 0; }
+.sm-stewards pre { max-height:15rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; }
+.sm-stewards fieldset { min-width:0; }
+.sm-stewards textarea { font-family:monospace; }

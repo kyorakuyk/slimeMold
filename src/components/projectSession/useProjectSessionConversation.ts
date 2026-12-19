@@ -13,6 +13,7 @@ import { useT } from '../../i18n/useT';
 
 type UseProjectSessionConversationOptions = {
   sessionId: string;
+  autoStart?: boolean;
   session: ProjectSession | null;
   currentBrief: ProjectBrief | null;
   currentArchitecture: ProjectArchitecture | null;
@@ -33,6 +34,7 @@ type UseProjectSessionConversationOptions = {
 
 export default function useProjectSessionConversation({
   sessionId,
+  autoStart = true,
   session,
   currentBrief,
   currentArchitecture,
@@ -48,7 +50,9 @@ export default function useProjectSessionConversation({
   const [error, setError] = useState<string | null>(null);
   const [streamingText, setStreamingText] = useState('');
   const [localResponse, setLocalResponse] = useState<MasterResponse | null>(null);
-  const initialTurnStarted = useRef(false);
+  const initialTurnStarted = useRef<string>();
+  const inFlight = useRef<AbortController | null>(null);
+  useEffect(() => () => { inFlight.current?.abort(); }, [sessionId]);
 
   const visibleQuestions = useMemo(
     () => (session ? responseQuestions(session, localResponse) : []),
@@ -58,6 +62,7 @@ export default function useProjectSessionConversation({
     !!session && !session.messages.some((message) => message.content === localResponse.reply);
 
   const runTurn = async (userMessage: string, recordUserMessage: boolean) => {
+    if (inFlight.current && !inFlight.current.signal.aborted) return;
     const state = useWorkflowStore.getState();
     const snapshot = state.projectControl;
     const currentSession = findSession(snapshot, sessionId);
@@ -66,6 +71,8 @@ export default function useProjectSessionConversation({
       return;
     }
 
+    const controller = new AbortController();
+    inFlight.current = controller;
     setBusy(true);
     setError(null);
     setStreamingText('');
@@ -85,10 +92,18 @@ export default function useProjectSessionConversation({
         session: currentSession,
         userMessage,
         currentBrief: brief,
-        decisions: snapshot.decisions,
-        onToken: (text) => setStreamingText((current) => current + text),
+        decisions: snapshot.decisions.filter((decision) => decision.sessionId === sessionId
+          && decision.status !== 'superseded' && !decision.key.startsWith('foyer.manual-')),
+        signal: controller.signal,
+        onToken: (text) => { if (!controller.signal.aborted) setStreamingText((current) => current + text); },
       });
-      const latestSnapshot = useWorkflowStore.getState().projectControl;
+      if (controller.signal.aborted) return;
+      const latest = useWorkflowStore.getState();
+      if (latest.projectId !== currentSession.projectId || latest.projectPath !== state.projectPath) return;
+      const latestSnapshot = latest.projectControl;
+      if (findSession(latestSnapshot, sessionId) !== currentSession) {
+        throw new Error(t('session.error.sessionChanged'));
+      }
       const next = applyMasterTurnCommand({
         snapshot: latestSnapshot,
         sessionId,
@@ -98,24 +113,32 @@ export default function useProjectSessionConversation({
         createId,
       });
       await persistControlMutation(currentSession.projectId, next.snapshot, next.events);
+      if (controller.signal.aborted) return;
       setLocalResponse(result.response);
       if (recordUserMessage) setInput('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setBusy(false);
-      setStreamingText('');
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        if (!controller.signal.aborted) { setBusy(false); setStreamingText(''); }
+      }
     }
   };
 
   useEffect(() => {
-    if (!session || initialTurnStarted.current) return;
+    if (!autoStart || !session || initialTurnStarted.current === session.id) return;
     if (session.messages.some((message) => message.role === 'assistant') || session.briefId) return;
-    initialTurnStarted.current = true;
-    void runTurn('请开始需求澄清，先提出最关键的问题。', false);
+    let shouldStart = true;
+    queueMicrotask(() => {
+      if (!shouldStart) return;
+      initialTurnStarted.current = session.id;
+      void runTurn('请开始需求澄清，先提出最关键的问题。', false);
+    });
+    return () => { shouldStart = false; };
     // 只在这个会话第一次挂载时触发，后续状态更新不能重复发起主控调用。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, session?.id]);
+  }, [autoStart, sessionId, session?.id]);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();

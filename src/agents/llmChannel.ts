@@ -68,7 +68,12 @@ class FrontendChannel implements LLMChannel {
   readonly mode = 'frontend' as const;
   async chat(req: LLMRequest): Promise<LLMResponse> {
     const proxy = resolveProxy(req.agent);
+    req.signal.throwIfAborted();
     const key = await resolveApiKey(req.agent);
+    req.signal.throwIfAborted();
+    if (req.agent.credentialKey && !key && (req.agent.protocol === 'openai' || req.agent.protocol === 'anthropic')) {
+      throw new Error('The configured API credential is unavailable. Check API Keys in model settings.');
+    }
     const agent: AgentConfig = {
       ...req.agent,
       ...(key ? { apiKey: key } : {}),

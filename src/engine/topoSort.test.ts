@@ -167,7 +167,7 @@ describe('topoStages', () => {
     ].join('\n');
     const output = execFileSync(
       process.execPath,
-      ['node_modules/tsx/dist/cli.mjs', '-e', script],
+      ['--import', 'tsx', '--input-type=module', '-e', script],
       { cwd: process.cwd(), encoding: 'utf8', timeout: 10_000 },
     );
     const result = JSON.parse(output) as { stages: string[][]; cyclic: string[] };

@@ -12,6 +12,13 @@ import { useT } from '../i18n/useT';
 import LivingGraph from '../canvas/LivingGraph';
 import TaskGrowthTimeline from './TaskGrowthTimeline';
 
+export interface GraphGrowthViewSnapshot {
+  projectId: string | null;
+  events: readonly DomainEvent[];
+  projection: GraphGrowthProjection | null;
+  error: boolean;
+}
+
 export interface ProfessionalCanvasWorkspaceProps {
   projectRoot: string | null;
   projectId: string | null;
@@ -20,6 +27,8 @@ export interface ProfessionalCanvasWorkspaceProps {
   editor?: ReactNode;
   renderEditor?: (isActive: boolean) => ReactNode;
   onReplayModeChange: (replaying: boolean) => void;
+  focusRequest?: { nodeId: string; requestId: number } | null;
+  onGraphSnapshotChange?: (snapshot: GraphGrowthViewSnapshot | null) => void;
 }
 
 const EMPTY_SNAPSHOT: GraphGrowthEventSourceSnapshot = {
@@ -54,6 +63,8 @@ export default function ProfessionalCanvasWorkspace({
   editor,
   renderEditor,
   onReplayModeChange,
+  focusRequest,
+  onGraphSnapshotChange,
 }: ProfessionalCanvasWorkspaceProps) {
   const t = useT();
   const [activeTab, setActiveTab] = useState<CanvasTab>('graph');
@@ -148,6 +159,37 @@ export default function ProfessionalCanvasWorkspace({
     lastSequence,
   }), [currentSequence, lastSequence, projectionResult.projection]);
 
+  const isLiveProjection = currentSequence === lastSequence;
+  const liveProjectionResult = useMemo(() => {
+    if (isLiveProjection) return projectionResult;
+    try {
+      return { projection: graphGrowthProjection(events, lastSequence), failed: false };
+    } catch {
+      return { projection: EMPTY_PROJECTION, failed: true };
+    }
+  }, [events, lastSequence, isLiveProjection, isLiveProjection ? projectionResult : null]);
+  const liveProjection = useMemo<GraphGrowthProjection | null>(() => (
+    liveProjectionResult.failed
+      ? null
+      : { ...liveProjectionResult.projection, uptoSeq: lastSequence, lastSequence }
+  ), [lastSequence, liveProjectionResult]);
+  const eventSourceError = snapshot.status === 'error' || pendingEventsError;
+
+  useEffect(() => {
+    onGraphSnapshotChange?.({
+      projectId,
+      events,
+      projection: liveProjection,
+      error: eventSourceError || liveProjectionResult.failed,
+    });
+  }, [events, eventSourceError, liveProjection, liveProjectionResult.failed, onGraphSnapshotChange]);
+
+  useEffect(() => () => onGraphSnapshotChange?.(null), [onGraphSnapshotChange]);
+
+  useEffect(() => {
+    if (focusRequest) setActiveTab('graph');
+  }, [focusRequest]);
+
   const handleSeek = useCallback((sequence: number) => {
     if (!Number.isSafeInteger(sequence)) return;
     const boundedSequence = Math.min(Math.max(sequence, 0), lastSequence);
@@ -237,7 +279,7 @@ export default function ProfessionalCanvasWorkspace({
             </p>
           )}
           <div className="h-full min-h-0">
-            <LivingGraph projection={projection} />
+            <LivingGraph projection={projection} focusRequest={focusRequest} />
           </div>
         </section>
         <section

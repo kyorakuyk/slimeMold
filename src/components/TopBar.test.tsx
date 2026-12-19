@@ -222,6 +222,20 @@ describe('TopBar characterization', () => {
       (button) => button.textContent?.includes('menu.newWorkflow'),
     ) as HTMLButtonElement;
     expect(newWorkflow.disabled).toBe(true);
+    for (const key of ['menu.openProject', 'menu.importWorkflow']) {
+      const item = Array.from(container.querySelectorAll('.sm-pro-menu button')).find(
+        (button) => button.textContent?.includes(key),
+      ) as HTMLButtonElement;
+      expect(item.disabled).toBe(true);
+    }
+    const recentParent = Array.from(container.querySelectorAll('.sm-pro-menu button')).find(
+      (button) => button.textContent?.includes('menu.openRecent'),
+    ) as HTMLButtonElement;
+    act(() => recentParent.click());
+    const noRecent = Array.from(container.querySelectorAll('.sm-pro-menu button')).find(
+      (button) => button.textContent?.includes('menu.noRecent'),
+    ) as HTMLButtonElement;
+    expect(noRecent.disabled).toBe(true);
 
     act(() => {
       const editMenu = Array.from(container.querySelectorAll('.sm-pro-menu-button'))

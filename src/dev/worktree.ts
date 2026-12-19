@@ -179,13 +179,13 @@ export class WorktreeManager {
     }
     let addArgs: string[] = ['worktree', 'add', '-q', path, '-b', branch, 'HEAD'];
     if (opts?.branch) {
-      const branchProbe = await this.runner.git(
-        ['show-ref', '--verify', `refs/heads/${branch}`],
-        this.baseRepoPath,
-      );
+      const ref = `refs/heads/${branch}`;
+      const branchProbe = await this.runner.git(['show-ref', '--verify', ref], this.baseRepoPath);
       if (branchProbe.exitCode === 0 && branchProbe.stdout.trim()) {
-        const branchTip = await this.runner.git(['rev-parse', branch], this.baseRepoPath);
-        if (branchTip.exitCode !== 0 || branchTip.stdout.trim() !== baseRevision) {
+        // An exact show-ref already proves this branch's object identity. Don't
+        // ask the native host for a second, unscoped rev-parse by a short name.
+        const [oid, actualRef, ...extra] = branchProbe.stdout.trim().split(/\s+/);
+        if (branchProbe.unknownEffects || !isObjectId(oid) || oid !== baseRevision || actualRef !== ref || extra.length) {
           this.lastCreateError = `existing branch tip mismatch: ${branch}`;
           return null;
         }

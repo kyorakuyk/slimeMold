@@ -54,20 +54,21 @@ export default function useCanvasNodePicker({ isSplit, isActive, addNode, addSub
   }, [pickerPos]);
 
   const onCanvasDoubleClick = useCallback((event: ReactMouseEvent) => {
+    if (!isActive) return;
     const element = event.target as HTMLElement;
     // 只有双击空白画布（非节点/边/控制条/端口等）才弹出节点选择窗
     if (element.closest('.react-flow__node, .react-flow__edge, .react-flow__controls, .react-flow__minimap, .react-flow__panel, .react-flow__handle')) {
       return;
     }
     setPickerPos({ x: event.clientX, y: event.clientY });
-  }, []);
+  }, [isActive]);
 
   // Consume the pending endpoint once. The pending branch does not special-case `payload.kind`: it passes `payload.id` to addNode and
   // checks ports only if addNode returns an ID; selection then prefers a compatible port before the first-declared fallback.
   // Subgraph-reference creation exists only without a pending connection, and split mode suppresses it (ADR-SM-017、ADR-SM-075).
   const onPickNode = useCallback(
     (payload: PickPayload) => {
-      if (!pickerPos) return;
+      if (!isActive || !pickerPos) return;
       const position = screenToFlowPosition({ x: pickerPos.x, y: pickerPos.y });
       const pending = pendingConn.current;
       pendingConn.current = null;
@@ -118,7 +119,7 @@ export default function useCanvasNodePicker({ isSplit, isActive, addNode, addSub
       }
       setPickerPos(null);
     },
-    [pickerPos, screenToFlowPosition, addSubgraphRef, addNode, isSplit],
+    [pickerPos, screenToFlowPosition, addSubgraphRef, addNode, isSplit, isActive],
   );
 
   const closePicker = useCallback(() => {
@@ -129,6 +130,10 @@ export default function useCanvasNodePicker({ isSplit, isActive, addNode, addSub
   // 从端口拖拽到空白处松手：缓存源端口上下文，弹出命令面板建节点并自动连边（ComfyUI 风格）
   const onConnectEnd = useCallback(
     (_event: MouseEvent | TouchEvent, connectionState: FinalConnectionState) => {
+      if (!isActive) {
+        pendingConn.current = null;
+        return;
+      }
       // 已连到有效目标：onConnect 已建边，无需处理
       if (connectionState.toHandle) return;
       const from = connectionState.fromHandle;
@@ -145,7 +150,7 @@ export default function useCanvasNodePicker({ isSplit, isActive, addNode, addSub
       };
       setPickerPos(screen);
     },
-    [],
+    [isActive],
   );
 
   return {

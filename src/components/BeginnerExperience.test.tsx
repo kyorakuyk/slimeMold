@@ -98,6 +98,13 @@ vi.mock('../store/workflowStore', () => ({
   ),
 }));
 
+vi.mock('./ProjectSessionPanel', async () => {
+  const React = await import('react');
+  return {
+    default: ({ sessionId }: { sessionId: string }) => React.createElement('div', { 'data-testid': 'session-id' }, sessionId),
+  };
+});
+
 import BeginnerExperience from './BeginnerExperience';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -187,5 +194,21 @@ describe('BeginnerExperience project navigation', () => {
     });
 
     expect(onStartProjectSession).toHaveBeenCalledWith('帮我做一个个人记账应用');
+  });
+
+  it('opens an inbox-requested session without mutating the durable active-session pointer', async () => {
+    await act(async () => {
+      root.render(
+        <BeginnerExperience
+          onOpenAdvanced={vi.fn()}
+          onNewProject={vi.fn()}
+          onStartProjectSession={vi.fn()}
+          sessionIdOverride="session-from-inbox"
+        />,
+      );
+    });
+
+    expect(container.querySelector('[data-testid="session-id"]')?.textContent).toBe('session-from-inbox');
+    expect(mocks.store.projectControl.activeSessionId).toBeNull();
   });
 });

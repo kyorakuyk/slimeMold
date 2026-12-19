@@ -844,6 +844,21 @@ const projectSaveAsController: ProjectSaveAsController = createProjectSaveAsCont
   addLog: (level, message) => useWorkflowStore.getState().addLog(level, message),
 });
 
+// 先补齐启动画布，再订阅脏状态。新建占位工作流不是一次编辑；
+// 已经从 localStorage 恢复的脏标记保持原样。
+{
+  const st = useWorkflowStore.getState();
+  const hasWf = Object.keys(st.workflows).length > 0;
+  if (!st.activeWfId || !hasWf) {
+    const id = `wf-${Date.now()}`;
+    useWorkflowStore.setState({
+      workflows: hasWf ? st.workflows : { [id]: serializeCurrent(st) },
+      activeWfId: st.activeWfId || id,
+      workflowName: st.workflowName || '未命名工作流',
+    });
+  }
+}
+
 /** 载入/打开项目后调用：以当前内存态作为"与磁盘一致"的基准，清除脏标记 */
 
 
@@ -859,20 +874,6 @@ const projectDirtyController: ProjectDirtyController = createProjectDirtyControl
 installProjectConfigAutosave(useWorkflowStore, {
   isSuppressed: () => projectDirtyController.isSuppressed(),
 });
-
-// 确保启动/恢复后始终有一个激活的工作流承载当前画布（避免游离态丢节点）
-{
-  const st = useWorkflowStore.getState();
-  const hasWf = Object.keys(st.workflows).length > 0;
-  if (!st.activeWfId || !hasWf) {
-    const id = `wf-${Date.now()}`;
-    useWorkflowStore.setState({
-      workflows: hasWf ? st.workflows : { [id]: serializeCurrent(st) },
-      activeWfId: st.activeWfId || id,
-      workflowName: st.workflowName || '未命名工作流',
-    });
-  }
-}
 
 // 一次性迁移：把持久化中遗留的旧默认模型 qwen2.5:7b 纠正为 qwen2.5:3b
 // （仅当 agent 仍是旧默认值，且为 ollama 协议时；不动用户手动选择过的其它模型）
@@ -893,7 +894,7 @@ installProjectConfigAutosave(useWorkflowStore, {
     migratedWorkflows[id] = ma === wf.agents ? wf : { ...wf, agents: ma };
   }
   if (
-    migratedAgents !== st.agents ||
+    migratedAgents.some((agent, index) => agent !== st.agents[index]) ||
     JSON.stringify(migratedWorkflows) !== JSON.stringify(st.workflows)
   ) {
     useWorkflowStore.setState({

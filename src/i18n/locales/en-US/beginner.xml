@@ -299,4 +299,5 @@
   <string name="starterTemplate.multilingual-titles.description">Give a topic and AI generates Chinese, English, and Japanese titles in one batch.</string>
   <string name="starterTemplate.game-2048-three-party.name">Build a collaborative 2048 game</string>
   <string name="starterTemplate.game-2048-three-party.description">Builder planning → architect decomposes modules → arbitration can send work back for reassignment → generator registers separate “builder” and “property management” workflows. Includes a seven-module 2048 checklist and runs in offline simulate mode without an API key, as a development reference skeleton.</string>
+  <string name="session.error.sessionChanged">The session changed. Review the current state and send again.</string>
 </resources>

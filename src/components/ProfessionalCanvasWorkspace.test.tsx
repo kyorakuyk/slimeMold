@@ -1,6 +1,7 @@
 import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DomainEvent } from '../domain/contracts';
 import type { GraphGrowthProjection } from '../projectControl/graphGrowthProjection';
 import { clearProjectEventBuffer, recordProjectEvents } from '../projectControl/eventBuffer';
 import { eventStream, graph, GRAPH_ID, PROJECT_ID, task } from '../projectControl/graphGrowthProjectionTestUtils';
@@ -8,7 +9,10 @@ import { eventStream, graph, GRAPH_ID, PROJECT_ID, task } from '../projectContro
 vi.mock('../canvas/LivingGraph', async () => {
   const React = await import('react');
   return {
-    default: ({ projection }: { projection: GraphGrowthProjection }) => {
+    default: ({ projection, focusRequest }: {
+      projection: GraphGrowthProjection;
+      focusRequest?: { nodeId: string; requestId: number } | null;
+    }) => {
       const taskIds = projection.nodes
         .filter((node) => node.kind === 'task')
         .map((node) => node.taskId)
@@ -17,6 +21,8 @@ vi.mock('../canvas/LivingGraph', async () => {
         'data-testid': 'workspace-living-graph',
         'data-task-ids': taskIds.join(','),
         'data-empty': taskIds.length === 0,
+        'data-focused-node-id': focusRequest?.nodeId ?? '',
+        'data-focus-request-id': focusRequest?.requestId ?? '',
       });
     },
   };
@@ -79,6 +85,13 @@ describe('ProfessionalCanvasWorkspace', () => {
     onReplayModeChange?: (replaying: boolean) => void;
     projectKey?: string;
     editor?: ReactNode;
+    focusRequest?: { nodeId: string; requestId: number } | null;
+    onGraphSnapshotChange?: (snapshot: {
+      projectId: string | null;
+      events: readonly DomainEvent[];
+      projection: GraphGrowthProjection | null;
+      error: boolean;
+    } | null) => void;
   }) {
     act(() => root.render(
       <ProfessionalCanvasWorkspace
@@ -88,6 +101,8 @@ describe('ProfessionalCanvasWorkspace', () => {
         isTauri={options.isTauri}
         eventStoreAdapter={options.adapter}
         onReplayModeChange={options.onReplayModeChange ?? vi.fn()}
+        focusRequest={options.focusRequest}
+        onGraphSnapshotChange={options.onGraphSnapshotChange}
         renderEditor={(isActive) => options.editor ?? <EditorProbe isActive={isActive} />}
       />,
     ));
@@ -229,5 +244,30 @@ describe('ProfessionalCanvasWorkspace', () => {
     await waitForUi(() => expect(readText).toHaveBeenCalledOnce());
     await waitForUi(() => expect(container.querySelector('[role="alert"][data-testid="workspace-event-error"]')).not.toBeNull());
     expect(container.querySelector('[data-testid="workspace-living-graph"]')?.getAttribute('data-empty')).toBe('true');
+  });
+
+  it('publishes the event/graph snapshot and switches to the graph for a locate request', async () => {
+    const projectRoot = 'C:/synthetic/project-inbox';
+    const readText = vi.fn(async () => eventText('task-inbox', 'module-inbox'));
+    const onGraphSnapshotChange = vi.fn();
+    const options = { projectRoot, isTauri: true, adapter: { readText }, onGraphSnapshotChange };
+    renderWorkspace(options);
+    await waitForUi(() => expect(readText).toHaveBeenCalledOnce());
+    await waitForUi(() => expect(container.querySelector('[data-testid="workspace-living-graph"]')?.getAttribute('data-task-ids'))
+      .toBe('task-inbox'));
+
+    const snapshotCall = onGraphSnapshotChange.mock.calls
+      .map(([snapshot]) => snapshot)
+      .find((snapshot) => snapshot !== null && snapshot.events.length > 0);
+    expect(snapshotCall?.projection?.nodes.some((node: GraphGrowthProjection['nodes'][number]) => node.id === 'task:graph-live-graph:task-inbox')).toBe(true);
+
+    act(() => (container.querySelector('[data-testid="workspace-editor-tab"]') as HTMLButtonElement).click());
+    expect((container.querySelector('[data-testid="workspace-editor-tab"]') as HTMLButtonElement).getAttribute('aria-selected'))
+      .toBe('true');
+    renderWorkspace({ ...options, focusRequest: { nodeId: 'task:graph-live-graph:task-inbox', requestId: 1 } });
+    await waitForUi(() => expect((container.querySelector('[data-testid="workspace-graph-tab"]') as HTMLButtonElement)
+      .getAttribute('aria-selected')).toBe('true'));
+    expect(container.querySelector('[data-testid="workspace-living-graph"]')?.getAttribute('data-focused-node-id'))
+      .toBe('task:graph-live-graph:task-inbox');
   });
 });

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+  <string name="title">Model preflight</string>
+  <string name="close">Close preflight</string>
+  <string name="hold">No recommendation</string>
+  <string name="recommend">Recommended</string>
+  <string name="notice">Comparison only. No requests or model switches. Manual sending is unchanged.</string>
+  <string name="empty">Enable a model in Settings first.</string>
+  <string name="subscription">Marked as subscription</string>
+  <string name="billingUnknown">Billing unverified</string>
+  <string name="noHost">Missing host isolation evidence and channel costs. The protocol alone is insufficient.</string>
+  <string name="isolation">Isolation</string>
+  <string name="cost">Expected delivery cost</string>
+  <string name="blocked">Blocked</string>
+  <string name="manual">Manual</string>
+  <string name="confidence">Confidence</string>
+  <string name="linked">{{count}} configurations in pool</string>
+  <string name="record">Record a shared allowance</string>
+  <string name="manualNotice">Local preview only; closing clears it. Reserve at 10% or less. Readings below 0.7 confidence or older than 15 minutes are inconclusive. Entries cannot authorize spending or override provider rate limits.</string>
+  <string name="pool">Select configurations sharing this allowance</string>
+  <string name="remaining">Remaining percent</string>
+  <string name="save">Record reading</string>
+  <string name="clear">Clear readings</string>
+  <string name="open">Above reserve</string>
+  <string name="reserved">At reserve</string>
+  <string name="exhausted">Exhausted</string>
+  <string name="unknown">Unknown</string>
+  <string name="stale">Stale</string>
+  <string name="low-confidence">Low confidence</string>
+  <string name="noReceipt">No calls for this configuration in this Foyer session.</string>
+  <string name="receipts">Current session · {{count}} call records</string>
+  <string name="origin">Last 32 calls, in memory only. Adapter usage may contain default zeros. Dashes indicate missing or ambiguous data, not free service or a cache miss.</string>
+  <string name="received">Response received</string>
+  <string name="stopped">Stopped</string>
+  <string name="failed">Request failed</string>
+  <string name="adapter">Adapter usage</string>
+  <string name="absent">No usage returned</string>
+  <string name="tokens">Input / output / cache read (tokens)</string>
+  <string name="synthetic">Synthetic host facts for offline verification only.</string>
+  <string name="host">Host-supplied facts.</string>
+</resources>

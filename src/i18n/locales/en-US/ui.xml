@@ -218,6 +218,7 @@
   <string name="log.workflowFileDrop.opened">Opened {{count}} workflows from dropped files</string>
   <string name="log.workflowFileDrop.opened_one">Opened {{count}} workflow from dropped files</string>
   <string name="log.workflowFileDrop.opened_other">Opened {{count}} workflows from dropped files</string>
+  <string name="log.workflowFileDrop.replayBlocked">Workflow import is disabled while viewing history. Return to live and try again.</string>
   <string name="log.workflowGroup.noSelection">Select some nodes before creating a group</string>
   <string name="log.workflowGroup.created">Grouped {{count}} nodes as “{{groupName}}” (subgraph: {{subgraphName}})</string>
   <string name="log.workflowGroup.created_one">Grouped {{count}} node as “{{groupName}}” (subgraph: {{subgraphName}})</string>

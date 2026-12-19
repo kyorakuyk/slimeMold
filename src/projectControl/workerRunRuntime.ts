@@ -173,12 +173,30 @@ export function getRestoredWorkerRunForCleanup(input: {
 }
 
 let activeRegistry: WorkerRunRuntimeRegistry | null = null;
-const activeRunIds = new Set<string>();
+const activeRuns = new Map<string, { registry: WorkerRunRuntimeRegistry; queue: WorkerTaskQueue }>();
+const activityListeners = new Set<() => void>();
+
+function publishActivity(): void {
+  for (const subscriber of activityListeners) subscriber();
+}
+
+export function subscribeWorkerRunActivity(subscriber: () => void): () => void {
+  activityListeners.add(subscriber);
+  return () => { activityListeners.delete(subscriber); };
+}
+
+/** A local dispatcher lease, not evidence that an external Worker process is alive. */
+export function hasActiveWorkerRun(projectId: string, runId: string): boolean {
+  const active = activeRuns.get(runId);
+  return !!active && active.registry === activeRegistry && active.registry.projectId === projectId
+    && active.registry.queues.get(runId) === active.queue;
+}
 
 export function installWorkerRunRuntime(
   input: RehydrateWorkerRunRegistryInput,
 ): WorkerRunRuntimeRegistry {
   activeRegistry = rehydrateWorkerRunRegistry(input);
+  publishActivity();
   return activeRegistry;
 }
 
@@ -194,15 +212,20 @@ export async function runActiveWorkerRun(
     const recovery = activeRegistry.recoveries.find((item) => item.runId === runId);
     throw new Error(recovery?.message ?? `Worker Run 不可执行：${runId}`);
   }
-  if (activeRunIds.has(runId)) throw new Error(`Run 正在执行：${runId}`);
-  activeRunIds.add(runId);
+  if (activeRuns.has(runId)) throw new Error(`Run 正在执行：${runId}`);
+  const active = { registry: activeRegistry, queue };
+  activeRuns.set(runId, active);
   try {
+    publishActivity();
     return await runWorkerQueue(queue, {
       ...options,
       onTransition: onUpdate,
     });
   } finally {
-    activeRunIds.delete(runId);
+    if (activeRuns.get(runId) === active) {
+      activeRuns.delete(runId);
+      publishActivity();
+    }
   }
 }
 
@@ -212,5 +235,6 @@ export function getActiveWorkerRunRuntime(): WorkerRunRuntimeRegistry | null {
 
 export function clearWorkerRunRuntime(): void {
   activeRegistry = null;
-  activeRunIds.clear();
+  activeRuns.clear();
+  publishActivity();
 }

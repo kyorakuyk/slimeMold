@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => {
     updatedAt: '2026-08-31T03:00:00.000Z',
   };
   const store = {
+    projectId: 'project-1',
     projectName: '记账应用',
     projectPath: 'C:/projects/project-1',
     projectDirty: true,

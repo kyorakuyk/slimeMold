@@ -1,5 +1,5 @@
 import type { AgentConfig, ChatMessage, LLMResponse } from '../types/agent';
-import { chatWithAgent } from '../agents/agentManager';
+import { getChannel } from '../agents/llmChannel';
 import type {
   ArchitectureInterface,
   ArchitectureModule,
@@ -300,7 +300,8 @@ export async function runMasterTurn(
   deps: MasterTurnDeps = {},
 ): Promise<MasterTurnResult> {
   const messages = buildMasterMessages(context);
-  const chat = deps.chat ?? chatWithAgent;
+  const chat: MasterChat = deps.chat ?? ((agent, messages, signal, onToken) =>
+    getChannel('frontend').chat({ agent, messages, signal, onToken }));
   const response = await chat(
     context.agent,
     messages,

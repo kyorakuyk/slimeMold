@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+  <string name="split">拆成并行会话</string>
+  <string name="limit">每批最多 {{count}} 个会话。请精简分行后再拆分。</string>
+  <string name="review">确认并行讨论</string>
+  <string name="back">返回编辑</string>
+  <string name="notice">确认后向 {{model}} 发起 {{count}} 次独立请求。各会话只发送下方的题目和你选中的历史，不运行代码。</string>
+  <string name="lane">会话 {{n}}</string>
+  <string name="context">会话 {{n}} 的历史来源</string>
+  <string name="choose">请选择要接续的讨论，或明确从空白开始</string>
+  <string name="fresh">从空白开始，不带入历史</string>
+  <string name="prefix">从选中的回复开分支，仅继承截至该处已完成的 {{count}} 轮。</string>
+  <string name="launch">并行发送 {{count}} 个请求</string>
+  <string name="brief">查看原始指令 · {{index}} / {{count}}</string>
+  <string name="origin">定位原始讨论</string>
+</resources>

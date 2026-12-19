@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GraphGrowthProjection, GraphGrowthNode, GraphGrowthNodeKind, GraphGrowthStatus } from '../projectControl/graphGrowthProjection';
 
-const graphHarness = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>> }));
+const graphHarness = vi.hoisted(() => ({ props: [] as Array<Record<string, unknown>>, setCenter: vi.fn() }));
 const layoutHarness = vi.hoisted(() => ({ options: [] as unknown[], triggerFallbackOnce: false }));
 
 vi.mock('@xyflow/react', async (importActual) => {
@@ -11,6 +11,7 @@ vi.mock('@xyflow/react', async (importActual) => {
   const React = await import('react');
   return {
     ...actual,
+    useReactFlow: () => ({ setCenter: graphHarness.setCenter }),
     ReactFlow: (props: Record<string, unknown> & { children?: ReactNode }) => {
       graphHarness.props.push(props);
       const nodes = props.nodes as Array<{
@@ -134,6 +135,7 @@ describe('LivingGraph', () => {
 
   beforeEach(() => {
     graphHarness.props = [];
+    graphHarness.setCenter.mockClear();
     layoutHarness.options = [];
     layoutHarness.triggerFallbackOnce = false;
     container = document.createElement('div');
@@ -311,5 +313,41 @@ describe('LivingGraph', () => {
     });
     expect(getNode(container, task.id)).toBeUndefined();
     expect(getNode(container, module.id)).toBeTruthy();
+  });
+
+  it('expands and centers a located task, then selects it for provenance details', async () => {
+    const session = graphNode('session:focus', 'session', 'running');
+    const module = graphNode('module:focus', 'module', 'running', session.id);
+    const task = graphNode('task:focus', 'task', 'waiting-feedback', module.id, { taskId: 'task-focus' });
+    const capsule = {
+      id: 'capsule:graph-1:module-1',
+      moduleId: 'module-1',
+      graphId: 'graph-1',
+      taskIds: ['task-focus'],
+      completionBasis: 'evidence-backed' as const,
+      evidenceRefs: [],
+      acceptanceRefs: [],
+      sourceVersion: 20,
+      eventIds: ['event-capsule-focus'],
+    };
+
+    await act(async () => {
+      root.render(
+        <LivingGraph
+          projection={projection([session, module, task], { capsules: [capsule] })}
+          focusRequest={{ nodeId: task.id, requestId: 1 }}
+        />,
+      );
+    });
+
+    expect(getNode(container, task.id)).toBeTruthy();
+    expect(container.querySelector('[data-testid="living-graph-event-details"]')?.textContent)
+      .toContain(task.label);
+    await vi.waitFor(() => expect(graphHarness.setCenter).toHaveBeenCalledOnce());
+    expect(graphHarness.setCenter).toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.any(Number),
+      expect.objectContaining({ zoom: expect.any(Number), duration: expect.any(Number) }),
+    );
   });
 });

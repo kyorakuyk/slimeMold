@@ -59,7 +59,7 @@ async function openAICompatPost(
         Authorization: `Bearer ${agent.apiKey}`,
       },
       body: JSON.stringify(body),
-    });
+    }, body.stream === true);
     lastRes = res;
     // 404 可能是漏填 /v1 路径：尝试下一个候选；否则（含 401/403/200 等）直接返回
     if (res.status !== 404 || candidates.length === 1) break;

@@ -1,0 +1,9 @@
+.route-panel { max-height:32vh; overflow:auto; padding:.6rem 1rem; border-bottom:1px solid var(--sm-border); font-size:.85rem; }
+.route-panel ul { display:grid; gap:.4rem; margin:.55rem 0; }
+.route-panel li { display:grid; overflow-wrap:anywhere; padding:.4rem .65rem; border-left:2px solid var(--sm-accent); background:color-mix(in srgb,var(--sm-accent) 5%,var(--sm-bg)); }
+.route-panel summary { cursor:pointer; font-weight:600; }
+.route-panel form,.route-panel fieldset { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
+.route-panel fieldset { flex-basis:100%; min-width:0; }
+.route-panel label { display:flex; align-items:center; gap:.35rem; overflow-wrap:anywhere; }
+.route-panel input[type=number],.route-panel select { min-width:0; width:5rem; background:var(--sm-bg); color:inherit; border:1px solid var(--sm-border); border-radius:.35rem; padding:.2rem; }
+.route-panel button[type=submit] { border:1px solid var(--sm-border); }

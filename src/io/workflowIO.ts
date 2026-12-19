@@ -6,6 +6,7 @@ import i18n from '../i18n';
 import { isTauri } from '../platform/env';
 import { useWorkflowStore } from '../store/workflowStore';
 import { useRegistryStore } from '../store/registryStore';
+import { isReplayLocked } from '../app/replayLock';
 
 function log(level: 'info' | 'error', message: string): void {
   useWorkflowStore.getState().addLog(level, message);
@@ -47,6 +48,9 @@ export function serializeWorkflow(): WorkflowFile {
  * 已知 typeId 先规范为注册表拼写；这不是完整 schema 校验，也不恢复 ProjectFile/项目级状态（ADR-SM-016、ADR-SM-017）。
  */
 export function applyWorkflowFile(text: string, standalonePath?: string): void {
+  if (isReplayLocked()) {
+    throw new Error(i18n.t('log.workflowFileDrop.replayBlocked'));
+  }
   const raw = JSON.parse(text) as WorkflowFile;
   if (raw.version !== 1) {
     throw new Error(i18n.t('log.workflowIO.unsupportedVersion', { version: String(raw.version) }));
@@ -229,6 +233,7 @@ export async function openWorkflowFromText(
   name: string,
   text: string,
 ): Promise<boolean> {
+  if (isReplayLocked()) return false;
   if (!name.toLowerCase().endsWith('.json')) return false;
   try {
     applyWorkflowFile(text, name);

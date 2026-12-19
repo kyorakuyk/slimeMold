@@ -119,6 +119,9 @@ pub(crate) fn dev_cwd_binding(cwd: &str) -> Result<(DevCwdKind, StableDirectoryI
     };
     if let Some(registered) = registered_candidate {
         let registered_path = dev_strip_verbatim(std::path::Path::new(&registered.path));
+        if crate::steward::reserved(&registered_path) {
+            return Err("M2: use the scoped steward host for this worktree".into());
+        }
         let current_identity = stable_directory_identity(&registered_path)
             .map_err(|error| format!("dev_exec: 无法重新绑定已登记 worktree identity：{error}"))?;
         if current_identity != registered.identity {

@@ -301,9 +301,15 @@ fn registered_worktree_identity_requires_generation_path_and_branch() {
     assert!(registered_worktree_identity_matches(
         &registered,
         7,
-        "d:/workers/worker-a",
+        "D:/workers/worker-a",
         "worker/worker-a",
     ));
+    assert_eq!(registered_worktree_identity_matches(
+        &registered,
+        7,
+        "d:/workers/worker-a",
+        "worker/worker-a",
+    ), cfg!(windows));
     assert!(!registered_worktree_identity_matches(
         &registered,
         7,
@@ -607,10 +613,18 @@ fn cleanup_capability_requires_exact_single_use_identity() {
         &binding,
         "token-1",
         3,
-        "d:/workers/worker-a",
+        "D:/workers/worker-a",
         "worker/worker-a",
         &"a".repeat(40),
     ));
+    assert_eq!(cleanup_binding_matches(
+        &binding,
+        "token-1",
+        3,
+        "d:/workers/worker-a",
+        "worker/worker-a",
+        &"a".repeat(40),
+    ), cfg!(windows));
     assert!(!cleanup_binding_matches(
         &binding,
         "token-2",

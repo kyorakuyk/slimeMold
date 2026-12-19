@@ -171,7 +171,18 @@ export function createTauriJsonlFs(): JsonlFsOps {
     },
     read: async (abs) => {
       const fs = await import('@tauri-apps/plugin-fs');
-      return fs.readTextFile(abs);
+      try {
+        return await fs.readTextFile(abs);
+      } catch (error) {
+        // plugin-fs checks scope before this OS open error. Normalize only
+        // ENOENT for the exact requested path; the OS description is localized.
+        const message = error instanceof Error ? error.message : String(error);
+        const prefix = `failed to open file at path: ${abs} with error: `;
+        if (message.startsWith(prefix) && /^[^\r\n]+ \(os error 2\)$/.test(message.slice(prefix.length))) {
+          throw Object.assign(new Error(message), { code: 'ENOENT' });
+        }
+        throw error;
+      }
     },
   };
 }

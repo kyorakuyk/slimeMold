@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTauri } from '../platform/env';
 import { openWorkflowFromText } from '../io/workflowIO';
 import i18n from '../i18n';
+import { isReplayLocked } from '../app/replayLock';
 
 /**
  * 允许从窗口外拖拽 .workflow.json 文件进入应用直接打开工作流。
@@ -14,12 +15,29 @@ export function useWorkflowFileDrop() {
   const [dragActive, setDragActive] = useState(false);
   const depth = useRef(0);
 
+  const notifyReplayBlocked = useCallback(async () => {
+    const st = (await import('../store/workflowStore')).useWorkflowStore.getState();
+    st.addLog('warn', i18n.t('log.workflowFileDrop.replayBlocked'));
+  }, []);
+
   const handleFiles = useCallback(async (files: File[] | FileList) => {
+    if (isReplayLocked()) {
+      await notifyReplayBlocked();
+      return;
+    }
     const list = Array.from(files);
     let opened = 0;
     for (const f of list) {
       if (!f.name.toLowerCase().endsWith('.json')) continue;
+      if (isReplayLocked()) {
+        await notifyReplayBlocked();
+        return;
+      }
       const text = await f.text();
+      if (isReplayLocked()) {
+        await notifyReplayBlocked();
+        return;
+      }
       const ok = await openWorkflowFromText(f.name, text);
       if (ok) opened++;
     }
@@ -27,7 +45,7 @@ export function useWorkflowFileDrop() {
       const st = (await import('../store/workflowStore')).useWorkflowStore.getState();
       st.addLog('info', i18n.t('log.workflowFileDrop.opened', { count: opened }));
     }
-  }, []);
+  }, [notifyReplayBlocked]);
 
   // Tauri 桌面端：监听原生文件拖放事件
   useEffect(() => {
@@ -40,16 +58,28 @@ export function useWorkflowFileDrop() {
         const handler = await getCurrentWebview().onDragDropEvent(async (event) => {
           // payload.type === 'over' 表示悬停（用于遮罩）；'drop' 表示释放
           if (event.payload.type === 'over') {
-            setDragActive(true);
+            setDragActive(!isReplayLocked());
           } else if (event.payload.type === 'drop') {
             setDragActive(false);
+            if (isReplayLocked()) {
+              await notifyReplayBlocked();
+              return;
+            }
             const paths = event.payload.paths ?? [];
             const fs = await import('@tauri-apps/plugin-fs');
             let opened = 0;
             for (const p of paths) {
               if (!p.toLowerCase().endsWith('.json')) continue;
+              if (isReplayLocked()) {
+                await notifyReplayBlocked();
+                return;
+              }
               try {
                 const text = await fs.readTextFile(p);
+                if (isReplayLocked()) {
+                  await notifyReplayBlocked();
+                  return;
+                }
                 const ok = await openWorkflowFromText(p.split(/[\\/]/).pop() ?? p, text);
                 if (ok) opened++;
               } catch {
@@ -73,17 +103,27 @@ export function useWorkflowFileDrop() {
       cancelled = true;
       unlisten?.();
     };
-  }, []);
+  }, [notifyReplayBlocked]);
 
   const onDragEnter = useCallback((e: React.DragEvent) => {
     if (!e.dataTransfer?.types?.includes('Files')) return;
     e.preventDefault();
+    if (isReplayLocked()) {
+      depth.current = 0;
+      setDragActive(false);
+      return;
+    }
     depth.current += 1;
     setDragActive(true);
   }, []);
 
   const onDragLeave = useCallback((e: React.DragEvent) => {
     if (!e.dataTransfer?.types?.includes('Files')) return;
+    if (isReplayLocked()) {
+      depth.current = 0;
+      setDragActive(false);
+      return;
+    }
     depth.current = Math.max(0, depth.current - 1);
     if (depth.current === 0) setDragActive(false);
   }, []);
@@ -91,7 +131,7 @@ export function useWorkflowFileDrop() {
   const onDragOver = useCallback((e: React.DragEvent) => {
     if (!e.dataTransfer?.types?.includes('Files')) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
+    e.dataTransfer.dropEffect = isReplayLocked() ? 'none' : 'copy';
   }, []);
 
   const onDrop = useCallback(
@@ -101,13 +141,17 @@ export function useWorkflowFileDrop() {
         e.stopPropagation();
         depth.current = 0;
         setDragActive(false);
+        if (isReplayLocked()) {
+          void notifyReplayBlocked();
+          return;
+        }
         if (e.dataTransfer.files.length > 0) {
           void handleFiles(e.dataTransfer.files);
         }
       }
       // 非文件（如 React Flow 内部拖放）不拦截，交由内部 onDrop 处理
     },
-    [handleFiles],
+    [handleFiles, notifyReplayBlocked],
   );
 
   return { dragActive, onDragEnter, onDragLeave, onDragOver, onDrop };

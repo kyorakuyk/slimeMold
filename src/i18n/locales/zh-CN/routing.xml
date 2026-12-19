@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+  <string name="title">模型预检</string>
+  <string name="close">收起预检</string>
+  <string name="hold">暂不推荐</string>
+  <string name="recommend">建议优先考虑</string>
+  <string name="notice">仅供比较，不发请求、不切换模型，也不拦截手动发送。</string>
+  <string name="empty">请先在设置里启用模型。</string>
+  <string name="subscription">配置标记为订阅</string>
+  <string name="billingUnknown">计费方式待核实</string>
+  <string name="noHost">缺少宿主隔离证明和渠道成本资料，不能仅凭协议判断。</string>
+  <string name="isolation">隔离</string>
+  <string name="cost">预期交付成本</string>
+  <string name="blocked">未通过</string>
+  <string name="manual">手动记录</string>
+  <string name="confidence">置信度</string>
+  <string name="linked">同池 {{count}} 个配置</string>
+  <string name="record">手动记录共享额度</string>
+  <string name="manualNotice">仅用于看余量，关闭预检即清除。余量不高于 10% 时提示预留；置信度低于 0.7 或记录超过 15 分钟时不作可用判断。记录不能授权消费，也不会覆盖服务商的限流。</string>
+  <string name="pool">选择共用这份额度的配置</string>
+  <string name="remaining">剩余百分比</string>
+  <string name="save">记录余量</string>
+  <string name="clear">清除记录</string>
+  <string name="open">高于预留线</string>
+  <string name="reserved">已到预留线</string>
+  <string name="exhausted">已耗尽</string>
+  <string name="unknown">未知</string>
+  <string name="stale">已过期</string>
+  <string name="low-confidence">置信度不足</string>
+  <string name="noReceipt">本次前厅会话还没有这项配置的调用记录。</string>
+  <string name="receipts">本次会话 · {{count}} 条调用记录</string>
+  <string name="origin">最近 32 次调用，仅在内存中。用量来自适配器；缺失或补零均以短横线显示，不代表免费或没有命中缓存。</string>
+  <string name="received">收到响应</string>
+  <string name="stopped">已停止</string>
+  <string name="failed">请求失败</string>
+  <string name="adapter">适配器用量</string>
+  <string name="absent">未返回用量</string>
+  <string name="tokens">输入 / 输出 / 缓存读取（token）</string>
+  <string name="synthetic">模拟宿主资料，仅用于离线验证。</string>
+  <string name="host">资料来自宿主。</string>
+</resources>

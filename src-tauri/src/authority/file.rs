@@ -50,6 +50,9 @@ fn dev_path_allowed_with_options(
     for registered in &state.registrations {
         let wc = dev_strip_verbatim(std::path::Path::new(&registered.path));
         if path_is_same_or_child(&norm_abs, &wc) {
+            if crate::steward::reserved(&wc) {
+                return Err("M2: managed path requires a file lease".into());
+            }
             let current_identity = stable_directory_identity(&wc).map_err(|error| {
                 format!("dev_file: 无法重新绑定已登记 worktree identity：{error}")
             })?;
@@ -72,6 +75,9 @@ fn dev_path_allowed_with_options(
     for w in &state.worktrees {
         let wc = dev_strip_verbatim(std::path::Path::new(w));
         if path_is_same_or_child(&norm_abs, &wc) {
+            if crate::steward::reserved(&wc) {
+                return Err("M2: managed path requires a file lease".into());
+            }
             if let Some(error) = protected_path_error(&norm_abs, &wc) {
                 if !(allow_execution_only_scripts
                     && protected_path_is_execution_only_script(&norm_abs, &wc))
@@ -437,7 +443,7 @@ pub(crate) fn stable_file_identity(path: &std::path::Path) -> Result<StableFileI
 }
 
 #[cfg(windows)]
-fn read_dev_file_bound(
+pub(crate) fn read_dev_file_bound(
     path: &std::path::Path,
     expected_identity: &StableFileIdentity,
     expected_parent: &StableFileIdentity,
@@ -471,7 +477,7 @@ fn read_dev_file_bound(
 }
 
 #[cfg(unix)]
-fn read_dev_file_bound(
+pub(crate) fn read_dev_file_bound(
     path: &std::path::Path,
     expected_identity: &StableFileIdentity,
     expected_parent: &StableFileIdentity,
@@ -502,7 +508,7 @@ fn read_dev_file_bound(
 }
 
 #[cfg(all(not(windows), not(unix)))]
-fn read_dev_file_bound(
+pub(crate) fn read_dev_file_bound(
     path: &std::path::Path,
     expected_identity: &StableFileIdentity,
     expected_parent: &StableFileIdentity,

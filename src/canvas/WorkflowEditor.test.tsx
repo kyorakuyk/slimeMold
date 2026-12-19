@@ -47,7 +47,8 @@ vi.mock('../i18n/useT', () => ({
 import { ReactFlowProvider, useStoreApi, type Connection, type OnEdgesChange, type OnNodesChange } from '@xyflow/react';
 import { STARTER_TEMPLATES } from '../data/starterTemplates';
 import { useWorkflowStore } from '../store/workflowStore';
-import type { FlowEdge, FlowNode } from '../types/graph';
+import { useViewStore } from '../store/viewStore';
+import type { FlowNode, FlowEdge } from '../types/graph';
 import type { WorkflowFileInMemory } from '../types/workflow';
 import WorkflowEditor, { DND_MIME } from './WorkflowEditor';
 
@@ -80,6 +81,7 @@ function resetCanvasStore() {
     selectedIds: [],
     focusWfId: '',
   });
+  useViewStore.setState({ focusedSubgraphId: null });
 }
 
 function seedSplitWorkflows(nodeA: FlowNode, nodeB: FlowNode) {
@@ -301,6 +303,81 @@ describe('WorkflowEditor characterization', () => {
       expect(useWorkflowStore.getState().edges).toHaveLength(0);
     },
   );
+
+  it('disables the mounted nested subgraph editor and preserves its draft during replay', async () => {
+    const subgraphId = 'r12-focused-subgraph';
+    const subgraph = {
+      name: 'R12 fixture',
+      nodes: [{ id: 'r12-inner-node', typeId: 'input.text', label: 'Inner', position: { x: 30, y: 40 }, params: {} }],
+      edges: [],
+      inputs: [],
+      outputs: [],
+    } as never;
+    useWorkflowStore.setState({ subgraphs: { [subgraphId]: subgraph } });
+    useViewStore.setState({ focusedSubgraphId: subgraphId });
+
+    const renderHiddenEditor = async (isActive: boolean) => {
+      await act(async () => {
+        root.render(
+          <ReactFlowProvider>
+            <div hidden={!isActive} style={{ width: 800, height: 600 }}>
+              <WorkflowEditor isActive={isActive} />
+            </div>
+          </ReactFlowProvider>,
+        );
+        await Promise.resolve();
+      });
+    };
+    canvasHarness.useRealReactFlow = true;
+    await renderHiddenEditor(true);
+    const clickInnerNode = async () => {
+      const innerNode = container.querySelector('[data-id="r12-inner-node"]');
+      expect(innerNode).not.toBeNull();
+      await act(async () => {
+        (innerNode as HTMLElement).click();
+        await Promise.resolve();
+      });
+      expect(container.querySelector('.react-flow__node.selected[data-id="r12-inner-node"]')).not.toBeNull();
+    };
+    await clickInnerNode();
+    await renderHiddenEditor(false);
+
+    const replayProps = canvasHarness.reactFlowProps.at(-1)!;
+    expect(replayProps.deleteKeyCode).toBeNull();
+    expect(replayProps.nodesDraggable).toBe(false);
+    expect(replayProps.nodesConnectable).toBe(false);
+    expect(replayProps.elementsSelectable).toBe(false);
+    const finish = Array.from(container.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('canvas.subgraph.finish'),
+    ) as HTMLButtonElement;
+    expect(finish.disabled).toBe(true);
+
+    for (const key of ['Backspace', 'Delete', 'Enter']) {
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      await act(async () => {
+        document.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true, cancelable: true }));
+      });
+    }
+    expect(container.querySelector('[data-id="r12-inner-node"]')).not.toBeNull();
+
+    const onNodesChange = replayProps.onNodesChange as OnNodesChange<FlowNode>;
+    await act(async () => onNodesChange([{ type: 'remove', id: 'r12-inner-node' }]));
+    const replayNodes = canvasHarness.reactFlowProps.at(-1)?.nodes as FlowNode[];
+    expect(replayNodes.some((node) => node.id === 'r12-inner-node')).toBe(true);
+    expect(useWorkflowStore.getState().subgraphs[subgraphId]).toEqual(subgraph);
+
+    await renderHiddenEditor(true);
+    const liveProps = canvasHarness.reactFlowProps.at(-1)!;
+    expect(liveProps.deleteKeyCode).toEqual(['Backspace', 'Delete', 'Enter']);
+    expect((container.querySelector('button') as HTMLButtonElement).disabled).toBe(false);
+    const liveOnNodesChange = liveProps.onNodesChange as OnNodesChange<FlowNode>;
+    await act(async () => liveOnNodesChange([{ type: 'remove', id: 'r12-inner-node' }]));
+    const liveNodes = canvasHarness.reactFlowProps.at(-1)?.nodes as FlowNode[];
+    expect(liveNodes.some((node) => node.id === 'r12-inner-node')).toBe(false);
+  });
 
   it('loads a starter template through the real project workflow store', async () => {
     const template = STARTER_TEMPLATES[0];

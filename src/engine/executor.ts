@@ -62,6 +62,9 @@ export {
 
 /** 每工作流独立的运行生命周期协调器：运行准入、取消和 stale completion fencing。 */
 const executionCoordinator = new ExecutionCoordinator();
+// The legacy coordinator and worktree resources still key by wfId. Refuse
+// cross-project collisions rather than letting a project stop another run.
+const activeRunOwners = new Map<string, { projectId: string | null; runId: number }>();
 
 /**
  * 运行代次（run generation）：每次启动 runWorkflow 自增并取走当前代次号；
@@ -126,17 +129,19 @@ const ERR_NODE_MISSING = '节点不存在';
 // 常量已随单节点执行阶段函数迁至 executorNodePhases.ts（NODE_RETRIES / NODE_RETRY_BASE_MS）
 
 export function stopWorkflow(wfId?: string): void {
-  const id = wfId ?? useWorkflowStore.getState().activeWfId;
+  const wf = useWorkflowStore.getState();
+  const id = wfId ?? wf.activeWfId;
+  const owner = activeRunOwners.get(id);
+  if (owner && owner.projectId !== wf.projectId) return;
   const stopped = executionCoordinator.stop(id);
   const abortedRunId = stopped.abortedRunId;
-  const wf = useWorkflowStore.getState();
   wf.setRunning(false, id);
   // 阶段 G2：停止前强制落盘快照（跳过节流），保存已完成节点结果——resetStatuses 会清空节点状态
   scheduleRunCheckpoint(id, abortedRunId, Date.now(), true);
   wf.resetStatuses(id);
   wf.addLog('info', i18n.t('log.runStopped', { id }));
   // 阶段 D：取消该运行残留的待接管请求（防挂起泄漏）
-  cancelInterventionsForRun(id, abortedRunId);
+  cancelInterventionsForRun(wf.projectId, id, abortedRunId);
   // 运行级中止事件：立即发出（被终止的旧协程 isCurrentRun=false，不再重复发）
   emitRun(getRunBus(), 'run.aborted', { wfId: id, runId: abortedRunId }, { reason: 'user-stopped' });
   // 停止是主动收尾，协调器已推进 active/current fence。
@@ -156,6 +161,16 @@ export async function rerunWorkflow(wfId?: string): Promise<RunResult> {
 export async function runWorkflow(opts: RunOptions = {}): Promise<RunResult> {
   const wfId = opts.wfId ?? useWorkflowStore.getState().activeWfId;
   const wf = useWorkflowStore.getState();
+  const collidingRun = () => {
+    const owner = activeRunOwners.get(wfId);
+    return owner && owner.projectId !== wf.projectId;
+  };
+  const collisionResult = (): RunResult => ({
+    status: 'aborted',
+    runId: executionCoordinator.getCurrentRunId(wfId),
+    error: 'Workflow ID is already running in another project.',
+  });
+  if (collidingRun()) return collisionResult();
   const graphNodesForSession = wfId === wf.activeWfId ? wf.nodes : (wf.workflows[wfId]?.nodes ?? []);
   if (isTauri && workflowRequiresDevSession(graphNodesForSession)) {
     if (!wf.projectPath) {
@@ -175,9 +190,11 @@ export async function runWorkflow(opts: RunOptions = {}): Promise<RunResult> {
   // 默认实现委托 store；后续可替换为测试桩或独立运行时，使 executor 不依赖具体 store。
   const rt = createStoreRuntime(wfId);
   // 准入（runWorkflowPhases.admitWorkflowRun）：并发拦截 / 强制重启残留清理 / 运行资源登记
+  if (collidingRun()) return collisionResult();
   const gate = admitWorkflowRun({ wf, wfId, opts, coordinator: executionCoordinator, syncDebugRun });
   if (!gate.ok) return gate.result;
   const { myRun, resources } = gate;
+  activeRunOwners.set(wfId, { projectId: wf.projectId, runId: myRun });
   // G4：事件日志 detach 句柄——在 try 顶部声明（finally 总可安全调用），run.created 后赋值
   let detachEventLog: () => void = () => {};
   try {
@@ -242,9 +259,13 @@ export async function runWorkflow(opts: RunOptions = {}): Promise<RunResult> {
 
   } finally {
     // 只有最新代次才允许复位 UI/Abort；资源则始终按 runId 清理自己的那一份。
-    await finishRunCleanup({
-      coordinator: executionCoordinator, wfId, myRun, rt, detachEventLog, syncDebugRun,
-    });
+    try {
+      await finishRunCleanup({
+        coordinator: executionCoordinator, projectId: wf.projectId, wfId, myRun, rt, detachEventLog, syncDebugRun,
+      });
+    } finally {
+      if (activeRunOwners.get(wfId)?.runId === myRun) activeRunOwners.delete(wfId);
+    }
   }
 }
 
@@ -253,7 +274,7 @@ async function executeNode(args: ExecuteNodeArgs): Promise<void> {
   const {
     id,
     graph: { nodeById, edges, outputsMap, branchState, failed, cutSet, stopAfter },
-    control: { sink, signal, limiter, shouldRun, forced, onGate, skipFailed, isIncremental, myRun, wfId },
+    control: { sink, signal, limiter, shouldRun, forced, onGate, skipFailed, isIncremental, myRun, wfId, projectId },
     retry: { maxRetries: MAX_RETRIES, baseDelayMs: RETRY_BASE_MS },
     costs: { costLog, costByNode },
     variables: { extraVars },
@@ -311,7 +332,7 @@ async function executeNode(args: ExecuteNodeArgs): Promise<void> {
   // 阶段 2：沙箱 + LLM/上下文适配器 + ExecContext（含按能力等级裁剪）
   const { ctx, getBranchesTaken } = buildNodeExecutionContext({
     ...nodePhases,
-    incoming, nodeWorkspaceDir, sandboxEnabled, sandboxMode, extraVars, runBus, limiter, sink,
+    projectId, incoming, nodeWorkspaceDir, sandboxEnabled, sandboxMode, extraVars, runBus, limiter, sink,
     costLog, maxRetries: MAX_RETRIES, retryBaseMs: RETRY_BASE_MS, onGate, trackCost,
   });
 

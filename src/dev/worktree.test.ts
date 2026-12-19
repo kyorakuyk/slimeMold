@@ -103,23 +103,42 @@ describe('H4 WorktreeManager（fake git runner）', () => {
     expect(calls.some((args) => args[0] === 'worktree' && args[1] === 'remove')).toBe(false);
   });
 
-  it('create：base tip 一致的 orphan worker branch 使用已有 branch 接管 worktree', async () => {
-    const calls: string[][] = [];
+  it('reuses a branch only when the exact show-ref result proves it is at HEAD', async () => {
+    const id = 'sm-v3-' + 'ab'.repeat(16) + '-0';
+    const branch = 'worker/' + id;
+    const ref = 'refs/heads/' + branch;
+    const target = 'D:/Temp/repo-workers/' + id;
     const git = vi.fn(async (args: string[]) => {
-      calls.push(args);
-      if (args[0] === 'rev-parse' && args[1] === 'HEAD') return ok('abc123\n');
-      if (args[0] === 'show-ref') return ok('abc123 refs/heads/worker/orphan-1\n');
-      if (args[0] === 'rev-parse' && args[1] === 'worker/orphan-1') return ok('abc123\n');
+      if (args[0] === 'rev-parse' && args[1] === 'HEAD') return ok(`${TIP_OID}\n`);
+      if (args[0] === 'show-ref') return ok(`${TIP_OID} ${ref}\n`);
+      if (args[0] === 'rev-parse') return { exitCode: 1, stdout: '', stderr: 'Not admitted by native host', durationMs: 1 };
       return ok();
     });
     const manager = new WorktreeManager({ git }, 'D:/Temp/repo');
 
-    const info = await manager.create('orphan-1', 'D:/Temp/repo-workers/orphan-1', {
-      branch: 'worker/orphan-1',
-    });
+    const info = await manager.create(id, target, { branch });
 
-    expect(info?.branch).toBe('worker/orphan-1');
-    expect(calls).toContainEqual(['worktree', 'add', '-q', 'D:/Temp/repo-workers/orphan-1', 'worker/orphan-1']);
+    expect(info?.branch).toBe(branch);
+    expect(git).toHaveBeenCalledWith(['show-ref', '--verify', ref], 'D:/Temp/repo');
+    expect(git).toHaveBeenCalledWith(['worktree', 'add', '-q', target, branch], 'D:/Temp/repo');
+    expect(git.mock.calls.some(([args]) => args[0] === 'rev-parse' && args[1] !== 'HEAD')).toBe(false);
+  });
+
+  it.each([
+    `${RECREATED_OID} refs/heads/worker/sm-v3-${'ab'.repeat(16)}-0\n`,
+    `${TIP_OID} refs/heads/worker/unrelated\n`,
+    `${TIP_OID} refs/heads/worker/sm-v3-${'ab'.repeat(16)}-0\n${TIP_OID} refs/heads/main\n`,
+  ])('refuses to attach from changed or malformed branch read-back: %j', async (readback) => {
+    const id = 'sm-v3-' + 'ab'.repeat(16) + '-0';
+    const git = vi.fn(async (args: string[]) => {
+      if (args[0] === 'rev-parse' && args[1] === 'HEAD') return ok(`${TIP_OID}\n`);
+      if (args[0] === 'show-ref') return ok(readback);
+      return ok();
+    });
+    const manager = new WorktreeManager({ git }, '/repo');
+
+    await expect(manager.create(id, '/repo-workers/' + id, { branch: 'worker/' + id })).resolves.toBeNull();
+    expect(git.mock.calls.some(([args]) => args[0] === 'worktree')).toBe(false);
   });
 
   it('workerBranchForPath：与 Git/Rust branch 组件规则一致', () => {

@@ -429,7 +429,12 @@ fn cleanup_readback_requires_absent_target_and_unlisted_worktree() {
 
 #[test]
 fn main_repo_worktree_lifecycle_is_scoped_to_worker_root() {
-    let repo = std::path::Path::new("C:/Repo/SlimeMold");
+    let (root, worker, outside) = if cfg!(windows) {
+        ("C:/Repo/SlimeMold", "C:/Repo/SlimeMold-workers/attempt-1", "C:/Users/Public/attempt-1")
+    } else {
+        ("/Repo/SlimeMold", "/Repo/SlimeMold-workers/attempt-1", "/outside/attempt-1")
+    };
+    let repo = std::path::Path::new(root);
     assert!(main_repo_worktree_args_are_valid(
         repo,
         &sv(&[
@@ -437,7 +442,7 @@ fn main_repo_worktree_lifecycle_is_scoped_to_worker_root() {
             "worktree",
             "add",
             "-q",
-            "C:/Repo/SlimeMold-workers/attempt-1",
+            worker,
             "-b",
             "worker/attempt-1",
             "HEAD"
@@ -450,7 +455,7 @@ fn main_repo_worktree_lifecycle_is_scoped_to_worker_root() {
             "worktree",
             "add",
             "-q",
-            "C:/Repo/SlimeMold-workers/attempt-1",
+            worker,
             "-b",
             "worker/attempt-1",
             "HEAD"
@@ -464,7 +469,7 @@ fn main_repo_worktree_lifecycle_is_scoped_to_worker_root() {
             "worktree",
             "add",
             "-q",
-            "C:/Users/Public/attempt-1",
+            outside,
             "-b",
             "worker/attempt-1",
             "HEAD"
@@ -477,7 +482,7 @@ fn main_repo_worktree_lifecycle_is_scoped_to_worker_root() {
             "worktree",
             "add",
             "-q",
-            "C:/Repo/SlimeMold-workers/attempt-1",
+            worker,
             "-b",
             "worker/other",
             "HEAD"

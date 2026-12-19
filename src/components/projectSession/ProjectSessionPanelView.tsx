@@ -10,6 +10,7 @@ export default function ProjectSessionPanelView({
   projectDirty,
   projectControl,
   session,
+  sourceMessage,
   sessionStatusLabel,
   currentBrief,
   currentArchitecture,
@@ -73,6 +74,7 @@ export default function ProjectSessionPanelView({
 
         <div className="sm-beginner-session-grid">
           <ProjectSessionConversationSection
+            sourceMessage={sourceMessage}
             session={session}
             busy={busy}
             streamingText={streamingText}

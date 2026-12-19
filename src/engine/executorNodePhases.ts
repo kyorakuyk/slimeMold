@@ -54,6 +54,7 @@ export interface ExecuteNodeArgs {
     isIncremental?: boolean;
     myRun?: number;
     wfId?: string;
+    projectId: string | null;
   };
   retry: { maxRetries: number; baseDelayMs: number };
   costs: { costLog: CostRecord[]; costByNode: Map<string, CostRecord[]> };
@@ -197,6 +198,7 @@ export interface NodeExecutionContextInput {
   owner: string | null;
   targetWfId: string;
   targetRunId: number;
+  projectId: string | null;
   myRun?: number;
   nodeWorkspaceDir: string | null;
   incoming: FlowEdge[];
@@ -312,6 +314,7 @@ export function buildNodeExecutionContext(input: NodeExecutionContextInput): Nod
     ownerId: owner,
     nodeTypeId: node.data.typeId,
     nodeLabel: node.data.label,
+    projectId: input.projectId,
     targetWfId,
     targetRunId,
     myRun: myRun ?? targetRunId,
@@ -333,7 +336,7 @@ export function buildNodeExecutionContext(input: NodeExecutionContextInput): Nod
     onGate,
     getCurrentRunId: (wfId) => getCurrentRunId(wfId),
     scheduleRunCheckpoint: onSnapshot,
-    requestIntervention,
+    requestIntervention: (request) => requestIntervention(request, input.signal),
   });
   const ctx: ExecContext = {
     signal,

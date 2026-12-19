@@ -1,4 +1,5 @@
-import type { InterventionRequest, InterventionResult } from '../types/node';
+import type { NewIntervention } from './intervention';
+import type { InterventionResult } from '../types/node';
 import type { SandboxHandle } from '../types/node';
 import type { AssetMeta } from '../types/project';
 import type { ExecContext } from '../types/node';
@@ -23,6 +24,7 @@ export interface NodeContextAdapterOptions {
   ownerId: string | null;
   nodeTypeId: string;
   nodeLabel: string;
+  projectId: string | null;
   targetWfId: string;
   targetRunId: number;
   myRun: number;
@@ -36,13 +38,7 @@ export interface NodeContextAdapterOptions {
   onBranches?: (handles: string[]) => void;
   getCurrentRunId: (wfId: string) => number;
   scheduleRunCheckpoint: (wfId: string, runId: number, startedWall: number) => void;
-  requestIntervention: (request: InterventionRequest & {
-    wfId: string;
-    runId: number;
-    nodeId: string;
-    label: string;
-    typeId: string;
-  }) => Promise<InterventionResult>;
+  requestIntervention: (request: NewIntervention) => Promise<InterventionResult>;
 }
 
 export type NodeContextAdapter = Pick<
@@ -104,12 +100,14 @@ export function createNodeContextAdapter(options: NodeContextAdapterOptions): No
       }
       options.scheduleRunCheckpoint(options.targetWfId, options.targetRunId, Date.now());
       return options.requestIntervention({
+        projectId: options.projectId,
         wfId: options.targetWfId,
         runId: options.targetRunId,
         nodeId: options.ownerId ?? options.nodeId,
         label: options.nodeLabel,
         typeId: options.nodeTypeId,
-        ...request,
+        message: request.message,
+        defaultResult: request.defaultResult,
       });
     },
   };

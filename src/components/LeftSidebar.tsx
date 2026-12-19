@@ -15,6 +15,7 @@ import {
   FolderTree,
   BarChart3,
   Workflow,
+  Inbox,
   type LucideIcon,
 } from 'lucide-react';
 import NodePalette from './NodePalette';
@@ -29,6 +30,7 @@ import TokenUsagePanel from './TokenUsagePanel';
 import OrchestratorPanel from './OrchestratorPanel';
 import type { WorkerRuntime } from '../projectControl/workerRunCoordinator';
 import { useT } from '../i18n/useT';
+import InboxPanel, { type InboxPanelProps } from './InboxPanel';
 
 export type SidePanelKey =
   | 'nodes'
@@ -41,6 +43,7 @@ export type SidePanelKey =
   | 'groups'
   | 'examples'
   | 'orchestrator'
+  | 'inbox'
   | 'help';
 
 interface PanelItem {
@@ -57,6 +60,7 @@ const PANEL_ITEMS: PanelItem[] = [
   { key: 'plugins', labelKey: 'sidebar.plugins', icon: Puzzle, shortcut: '' },
   { key: 'agents', labelKey: 'sidebar.agents', icon: Users, shortcut: '' },
   { key: 'orchestrator', labelKey: 'sidebar.orchestrator', icon: Workflow, shortcut: '' },
+  { key: 'inbox', labelKey: 'sidebar.inbox', icon: Inbox, shortcut: '' },
   { key: 'assets', labelKey: 'sidebar.assets', icon: Archive, shortcut: '' },
   { key: 'variables', labelKey: 'sidebar.variables', icon: Variable, shortcut: '' },
   { key: 'history', labelKey: 'sidebar.history', icon: History, shortcut: '' },
@@ -71,7 +75,11 @@ export type WorkerCleanupHandler = (runId: string, taskId: string, action: 'appr
 
 export function renderSidePanel(
   key: SidePanelKey,
-  actions: { onRecoverWorkerRun?: WorkerRecoveryHandler; onCleanupWorkerRun?: WorkerCleanupHandler } = {},
+  actions: {
+    onRecoverWorkerRun?: WorkerRecoveryHandler;
+    onCleanupWorkerRun?: WorkerCleanupHandler;
+    inbox?: InboxPanelProps;
+  } = {},
 ) {
   switch (key) {
     case 'nodes':
@@ -105,6 +113,8 @@ export function renderSidePanel(
           onCleanupWorkerRun={actions.onCleanupWorkerRun}
         />
       );
+    case 'inbox':
+      return actions.inbox ? <InboxPanel {...actions.inbox} /> : null;
     case 'help':
       return <HelpPanel />;
     default:
@@ -139,17 +149,23 @@ function IconButton({
   shortcut,
   isActive,
   onClick,
+  badge,
+  testId,
 }: {
   label: string;
   icon: LucideIcon;
   shortcut?: string;
   isActive: boolean;
   onClick: () => void;
+  badge?: number;
+  testId?: string;
 }) {
   return (
     <button
       onClick={onClick}
       title={`${label}${shortcut ? ` (${shortcut})` : ''}`}
+      aria-label={badge && badge > 0 ? `${label} (${badge})` : label}
+      data-testid={testId}
       className="sm-pro-rail-button group relative flex h-9 w-9 items-center justify-center rounded-md transition-colors"
       data-active={isActive}
       style={{
@@ -168,6 +184,14 @@ function IconButton({
       }}
     >
       <Icon size={18} />
+      {!!badge && badge > 0 && (
+        <span
+          aria-hidden="true"
+          className="absolute -right-1 -top-1 min-w-4 rounded-full bg-sm-accent px-1 text-center text-[9px] leading-4 text-white"
+        >
+          {badge}
+        </span>
+      )}
       <span
         className="sm-pro-tooltip pointer-events-none absolute left-11 z-50 flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-1 text-xs opacity-0 shadow-lg transition-opacity delay-150 group-hover:opacity-100"
         style={{ background: 'var(--sm-bg)', borderColor: 'var(--sm-line)', color: 'var(--sm-ink)' }}
@@ -195,6 +219,7 @@ interface SideRailProps {
   onToggleShortcuts: () => void;
   panelOpen: boolean;
   onTogglePanel: () => void;
+  inboxCount?: number;
 }
 
 /** 通栏图标条（Activity Bar）：贯穿整个高度，底部面板在其右侧打开，永不被遮盖 */
@@ -210,6 +235,7 @@ export function SideRail({
   onToggleShortcuts,
   panelOpen,
   onTogglePanel,
+  inboxCount = 0,
 }: SideRailProps) {
   const t = useT('panels');
   return (
@@ -232,6 +258,8 @@ export function SideRail({
             icon={it.icon}
             shortcut={it.shortcut}
             isActive={active === it.key}
+            badge={it.key === 'inbox' ? inboxCount : undefined}
+            testId={it.key === 'inbox' ? 'sidebar-inbox' : undefined}
             onClick={() => (active === it.key ? onClose() : onOpen(it.key))}
           />
         ))}
@@ -271,6 +299,7 @@ interface SidePanelProps {
   onClose: () => void;
   onRecoverWorkerRun?: WorkerRecoveryHandler;
   onCleanupWorkerRun?: WorkerCleanupHandler;
+  inbox?: InboxPanelProps;
 }
 
 /** 展开面板内容（位于图标条右侧的内容区第一行） */
@@ -281,6 +310,7 @@ export function SidePanel({
   onClose,
   onRecoverWorkerRun,
   onCleanupWorkerRun,
+  inbox,
 }: SidePanelProps) {
   const t = useT('panels');
   const item = PANEL_ITEMS.find((i) => i.key === active) ?? null;
@@ -309,7 +339,7 @@ export function SidePanel({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col">
-        {renderSidePanel(item.key, { onRecoverWorkerRun, onCleanupWorkerRun })}
+        {renderSidePanel(item.key, { onRecoverWorkerRun, onCleanupWorkerRun, inbox })}
       </div>
 
       {/* 拖拽调节宽度：智能体面板（agents）内部已是「列表 + 编辑配置」两栏固定布局，
@@ -340,12 +370,26 @@ export function SidePanel({
 }
 
 /** 兼容旧调用：左栏 = 图标条 + 展开面板（保留导出，App 现拆分为 SideRail / SidePanel） */
-export default function LeftSidebar(props: SideRailProps & { width: number; onResize: (w: number) => void }) {
+export default function LeftSidebar(props: SideRailProps & {
+  width: number;
+  onResize: (w: number) => void;
+  onRecoverWorkerRun?: WorkerRecoveryHandler;
+  onCleanupWorkerRun?: WorkerCleanupHandler;
+  inbox?: InboxPanelProps;
+}) {
   return (
     <div className="sm-pro-sidebar flex h-full shrink-0" style={{ background: 'var(--sm-bg-soft)' }}>
       <SideRail {...props} />
       {props.active && (
-        <SidePanel active={props.active} width={props.width} onResize={props.onResize} onClose={props.onClose} />
+        <SidePanel
+          active={props.active}
+          width={props.width}
+          onResize={props.onResize}
+          onClose={props.onClose}
+          onRecoverWorkerRun={props.onRecoverWorkerRun}
+          onCleanupWorkerRun={props.onCleanupWorkerRun}
+          inbox={props.inbox}
+        />
       )}
     </div>
   );

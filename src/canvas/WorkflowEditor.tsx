@@ -335,7 +335,7 @@ function WorkflowEditorInner({
 
 
       {/* 双击折叠组进入的子图编辑视图（Q5=D） */}
-      {!isSplit && focusedSubgraphId && <SubgraphEditor subgraphId={focusedSubgraphId} />}
+      {!isSplit && focusedSubgraphId && <SubgraphEditor subgraphId={focusedSubgraphId} isActive={isActive} />}
 
       {nodePicker.pickerOverlay}
 

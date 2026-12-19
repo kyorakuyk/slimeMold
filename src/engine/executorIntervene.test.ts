@@ -92,7 +92,7 @@ describe('实时接管 executor 集成', () => {
     expect(req?.message).toBe('请提供结果');
 
     // 用户提交结果（复合键：wfId/runId/nodeId）
-    resolveIntervention(req!.wfId, req!.runId, 'a', 'user-answer');
+    resolveIntervention(req!, 'user-answer');
     await runPromise;
 
     const st = useWorkflowStore.getState();
@@ -100,6 +100,45 @@ describe('实时接管 executor 集成', () => {
     expect(st.nodes.find((n) => n.id === 'a')?.data.outputs).toEqual({ out: 'user-answer' });
     // 运行成功完成
     expect(events.some((e) => e.kind === 'run.completed')).toBe(true);
+  });
+
+  it('binds a late intervention to the project that started its workflow', async () => {
+    const wfId = 'wf-intv-project';
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => { enter = resolve; });
+    let proceed!: () => void;
+    const ready = new Promise<void>((resolve) => { proceed = resolve; });
+    const gate: NodeDefinition = {
+      typeId: 'gate.intervene.project',
+      name: 'gate.intervene.project',
+      category: 'tests',
+      description: '',
+      inputs: [], outputs: [{ id: 'out', label: 'out', type: 'any' }], params: [],
+      execute: async (_i, _p, ctx) => {
+        enter();
+        await ready;
+        const reply = await ctx.intervene!({ message: 'origin check' });
+        return { out: reply.kind };
+      },
+    };
+    useRegistryStore.getState().register([gate]);
+    seedStore(wfId, [mkNode('a', gate.typeId)]);
+    useWorkflowStore.setState({ projectId: 'project-at-start' });
+    const running = runWorkflow({ wfId });
+    await entered;
+    useWorkflowStore.setState({ projectId: 'different-project' });
+    proceed();
+    try {
+      await expect.poll(() => getPendingInterventions()[0]?.projectId).toBe('project-at-start');
+      stopWorkflow(wfId);
+      await expect(runWorkflow({ wfId, force: true })).resolves.toMatchObject({ status: 'aborted' });
+      expect(getPendingInterventions().map((request) => request.projectId)).toEqual(['project-at-start']);
+    } finally {
+      useWorkflowStore.setState({ projectId: 'project-at-start' });
+      stopWorkflow(wfId);
+      await running;
+      useWorkflowStore.setState({ projectId: null });
+    }
   });
 
   it('stopWorkflow 取消待接管请求：节点以 cancelled 继续，运行不挂死', async () => {

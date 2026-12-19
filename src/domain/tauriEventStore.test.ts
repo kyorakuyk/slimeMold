@@ -41,6 +41,36 @@ function fakeDeps(): TauriEventStoreDeps & { files: Map<string, string>; calls: 
 }
 
 describe('Tauri event store adapter', () => {
+  it('does not commit a guarded temp write if the active project changes during native I/O', async () => {
+    const deps = fakeDeps();
+    const path = 'D:/repo/.slimemold/events/events.jsonl';
+    deps.files.set(path, 'old-journal');
+    let active = true;
+    const write = deps.writeTextFile;
+    deps.writeTextFile = async (temp, content) => {
+      await write(temp, content);
+      active = false;
+    };
+    const adapter = createTauriEventStoreAdapter('D:/repo', deps);
+    await expect(adapter.writeTextAtomic(path, 'new-journal', () => {
+      if (!active) throw new Error('project-switched-before-commit');
+    })).rejects.toThrow('project-switched-before-commit');
+    expect(deps.files.get(path)).toBe('old-journal');
+    expect(deps.files.get(path + '.tmp')).toBeUndefined();
+    expect(deps.calls.some((call) => call.startsWith('rename:'))).toBe(false);
+  });
+
+  it('does not delete the previous journal if guarded atomic rename fails', async () => {
+    const deps = fakeDeps();
+    const path = 'D:/repo/.slimemold/events/events.jsonl';
+    deps.files.set(path, 'old-journal');
+    deps.rename = async () => { throw new Error('rename-error'); };
+    const adapter = createTauriEventStoreAdapter('D:/repo', deps);
+    await expect(adapter.writeTextAtomic(path, 'new-journal', () => {})).rejects.toThrow('rename-error');
+    expect(deps.files.get(path)).toBe('old-journal');
+    expect(deps.calls).not.toContain(`remove:${path}`);
+  });
+
   it('uses grant, host lock, and temp-file rename for project writes', async () => {
     const deps = fakeDeps();
     const adapter = createTauriEventStoreAdapter('D:/repo', deps);

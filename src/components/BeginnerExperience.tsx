@@ -13,25 +13,40 @@ interface BeginnerExperienceProps {
   onStartProjectSession: (goal: string) => void;
   onRunWorker?: (runId: string, runtime?: 'codex' | 'antigravity') => Promise<void> | void;
   onRecoverWorkerRun?: (runId: string, decision: 'retry' | 'skip', reason: string, runtime?: WorkerRuntime) => Promise<void> | void;
+  sessionIdOverride?: string | null;
+  sourceMessage?: { id: string };
+  autoStartSession?: boolean;
 }
 
 type BeginnerPage = 'home' | 'project' | 'session' | 'issues' | 'master-agent';
 
-export default function BeginnerExperience({ onOpenAdvanced, onNewProject, onStartProjectSession, onRunWorker, onRecoverWorkerRun }: BeginnerExperienceProps) {
+export default function BeginnerExperience({
+  onOpenAdvanced,
+  onNewProject,
+  onStartProjectSession,
+  onRunWorker,
+  onRecoverWorkerRun,
+  sessionIdOverride,
+  autoStartSession,
+  sourceMessage,
+}: BeginnerExperienceProps) {
   const projectId = useWorkflowStore((s) => s.projectId);
   const activeSessionId = useWorkflowStore((s) => s.projectControl?.activeSessionId ?? null);
+  const currentSessionId = sessionIdOverride ?? activeSessionId;
   const [page, setPage] = useState<BeginnerPage>(() =>
-    projectId ? (activeSessionId ? 'session' : 'project') : 'home',
+    projectId ? (currentSessionId ? 'session' : 'project') : 'home',
   );
 
   useEffect(() => {
-    setPage(projectId ? (activeSessionId ? 'session' : 'project') : 'home');
-  }, [projectId, activeSessionId]);
+    setPage(projectId ? (currentSessionId ? 'session' : 'project') : 'home');
+  }, [projectId, currentSessionId, sourceMessage]);
 
-  if (page === 'session' && projectId && activeSessionId) {
+  if (page === 'session' && projectId && currentSessionId) {
     return (
       <ProjectSessionPanel
-        sessionId={activeSessionId}
+        sessionId={currentSessionId}
+        sourceMessage={sourceMessage}
+        autoStart={autoStartSession}
         onOpenAdvanced={onOpenAdvanced}
         onOpenIssues={() => setPage('issues')}
         onOpenMasterAgent={() => setPage('master-agent')}
@@ -45,7 +60,7 @@ export default function BeginnerExperience({ onOpenAdvanced, onNewProject, onSta
   if (page === 'master-agent' && projectId) {
     return (
       <MasterAgentPage
-        onBack={() => setPage(activeSessionId ? 'session' : 'project')}
+        onBack={() => setPage(currentSessionId ? 'session' : 'project')}
         onOpenAdvanced={onOpenAdvanced}
       />
     );
@@ -55,7 +70,7 @@ export default function BeginnerExperience({ onOpenAdvanced, onNewProject, onSta
     return (
       <IssueBoard
         onOpenAdvanced={onOpenAdvanced}
-        onBack={() => setPage(activeSessionId ? 'session' : 'project')}
+        onBack={() => setPage(currentSessionId ? 'session' : 'project')}
       />
     );
   }

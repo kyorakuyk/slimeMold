@@ -28,8 +28,12 @@ mod authority;
 mod codex;
 mod execution;
 mod fs_identity;
+#[cfg(test)]
+mod model_routing;
+mod opencode_usage;
 mod policy;
 mod storage;
+mod steward;
 
 pub(crate) use authority::{
     file as file_authority, session as session_authority, state as dev_state,
@@ -258,13 +262,26 @@ fn grant_project_access(app: AppHandle, path: String) -> Result<(), String> {
         .map_err(|e| format!("grant_project_access: 路径解析失败：{path}（{e}）"))?;
     let canon_str = canon.to_string_lossy().to_string();
 
+    // On Unix a recursive scope does not match dot directories. Only grant
+    // the project's own metadata, not arbitrary dotfiles under the root.
+    #[cfg(unix)]
+    let metadata_dir = {
+        let dir = canon.join(".slimemold");
+        match std::fs::symlink_metadata(&dir) {
+            Ok(meta) if meta.is_dir() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("grant_project_access: .slimemold 必须是工作区内的真实目录".into()),
+        }
+        dir
+    };
+
     // 幂等去重：同路径 1 秒内重复授权直接返回，避免高频调用反复重建 capability
     //（曾致 Rust 主线程死循环、CPU 打满、WebView 输入事件冻结——每条 capability 都会
     //  参与每次 fs 操作的权限校验，列表越滚越长越慢）。
     use std::time::{Duration, Instant};
     static LAST_GRANT: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
     {
-        let mut last = LAST_GRANT.lock().unwrap();
+        let last = LAST_GRANT.lock().unwrap();
         if let Some((prev, at)) = &*last {
             if path_compare_key(prev) == path_compare_key(&canon_str)
                 && at.elapsed() < Duration::from_secs(1)
@@ -272,7 +289,6 @@ fn grant_project_access(app: AppHandle, path: String) -> Result<(), String> {
                 return Ok(()); // 同路径近期已授权，跳过
             }
         }
-        *last = Some((canon_str.clone(), Instant::now()));
     }
 
     // 使用 Tauri 官方 FsExt::fs_scope().allow_directory()：幂等（重复加同路径自动去重）、
@@ -282,6 +298,11 @@ fn grant_project_access(app: AppHandle, path: String) -> Result<(), String> {
     scope
         .allow_directory(&canon, true)
         .map_err(|e| format!("grant_project_access: 注入 fs scope 失败：{path}（{e}）"))?;
+    #[cfg(unix)]
+    scope
+        .allow_directory(&metadata_dir, true)
+        .map_err(|e| format!("grant_project_access: .slimemold 授权失败：{e}"))?;
+    *LAST_GRANT.lock().unwrap() = Some((canon_str, Instant::now()));
     eprintln!("[cap] grant_project_access ok: {path}");
     Ok(())
 }
@@ -426,6 +447,7 @@ pub fn run() {
             endpoint_store::list_vaults,
             endpoint_store::load_vault_key,
             endpoint_store::delete_vault,
+            opencode_usage::probe_opencode_go_usage,
             codex::codex_login_status,
             codex::codex_login,
             codex::codex_logout,
@@ -439,6 +461,7 @@ pub fn run() {
             event_store::event_lock_release,
             run_git,
             grant_project_access,
+            steward::dev_steward,
             execution::dev_exec::dev_exec,
             dev_init_session,
             dev_clear_session,

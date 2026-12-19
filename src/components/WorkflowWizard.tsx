@@ -3,6 +3,7 @@ import { X, Sparkles, ArrowRight, ArrowLeft, Check } from 'lucide-react';
 import { useWorkflowStore } from '../store/workflowStore';
 import { getNodeDef } from '../store/registryStore';
 import { useT } from '../i18n/useT';
+import { isReplayLocked } from '../app/replayLock';
 import type { FlowNode, FlowEdge } from '../types/graph';
 
 type GoalKind = 'chat' | 'translate' | 'summarize' | 'fetch' | 'image' | 'batch';
@@ -133,6 +134,7 @@ const STEP_IDS = ['goal', 'input', 'output'] as const;
 export default function WorkflowWizard({ onClose }: { onClose: () => void }) {
   const t = useT('panels');
   const loadGraph = useWorkflowStore((s) => s.loadGraph);
+  const replayLocked = isReplayLocked();
   const [step, setStep] = useState(0);
   const [goal, setGoal] = useState<GoalKind>('chat');
   const [src, setSrc] = useState<DataSource>('manual');
@@ -143,6 +145,7 @@ export default function WorkflowWizard({ onClose }: { onClose: () => void }) {
   const setSel = [setGoal, setSrc, setOut] as const;
 
   const finish = () => {
+    if (isReplayLocked()) return;
     const { nodes, edges } = buildDraft(goal, src, out, t);
     const goalLabel = t(`wizard.goal.${goal}`);
     loadGraph(`${t('wizard.prefix')}${goalLabel}`, nodes, edges, []);
@@ -202,7 +205,7 @@ export default function WorkflowWizard({ onClose }: { onClose: () => void }) {
               {t('wizard.next')} <ArrowRight size={14} />
             </button>
           ) : (
-            <button className="sm-btn sm-btn-primary" onClick={finish}>
+            <button className="sm-btn sm-btn-primary" disabled={replayLocked} onClick={finish}>
               <Sparkles size={14} /> {t('wizard.generate')}
             </button>
           )}

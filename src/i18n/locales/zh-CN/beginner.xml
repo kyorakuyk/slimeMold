@@ -299,4 +299,5 @@
   <string name="starterTemplate.multilingual-titles.description">给一个主题，AI 同时生成中文、英文、日文三个标题，循环批处理一次搞定。</string>
   <string name="starterTemplate.game-2048-three-party.name">2048 小游戏（三方协作）</string>
   <string name="starterTemplate.game-2048-three-party.description">承建方规划→架构师拆解功能模块→仲裁委员会可回流重派→生成器自动注册「施工方/物业」两张工作流。预置 2048 的 7 个功能模块清单，全程 simulate 离线模式，无需 API Key 即可跑通端口流通，作为开发参照骨架。</string>
+  <string name="session.error.sessionChanged">会话已经更新。请检查当前内容，再重新发送。</string>
 </resources>

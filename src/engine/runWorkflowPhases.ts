@@ -60,7 +60,7 @@ export function admitWorkflowRun({ wf, wfId, opts, coordinator, syncDebugRun }: 
   }
   if (admission.supersededRunId !== undefined) {
     // F5：force 重启取消旧运行残留的待接管请求，避免旧协程挂在介入 Promise 上。
-    cancelInterventionsForRun(wfId, admission.supersededRunId);
+    cancelInterventionsForRun(wf.projectId, wfId, admission.supersededRunId);
     wf.addLog('warn', i18n.t('log.staleRunRestarted'));
   }
   const myRun = admission.runId;
@@ -446,6 +446,7 @@ export async function runLoopRounds({
               isIncremental: !!opts.incremental,
               myRun,
               wfId,
+              projectId: runCtx.projectId,
             },
             retry: { maxRetries, baseDelayMs: retryBaseMs },
             costs: { costLog, costByNode },
@@ -524,6 +525,7 @@ export async function finalizeWorkflowRun({
 
 /** finally 收尾：只有最新代次才允许复位 UI/Abort；资源始终按 runId 清理自己的那一份。 */
 export interface FinishRunCleanupInput {
+  projectId: string | null;
   coordinator: ExecutionCoordinator;
   wfId: string;
   myRun: number;
@@ -534,6 +536,7 @@ export interface FinishRunCleanupInput {
 
 export async function finishRunCleanup({
   coordinator,
+  projectId,
   wfId,
   myRun,
   rt,
@@ -546,9 +549,9 @@ export async function finishRunCleanup({
     latest.setRunning(false, wfId);
     rt.setRunProgress({ active: false }, wfId);
   }
+  // 阶段 D：先清除待接管，再等待异步工作区回收。
+  cancelInterventionsForRun(projectId, wfId, myRun);
   await cleanupRun(wfId, myRun);
-  // 阶段 D：无论正常/异常结束，取消本运行残留的待接管请求（防挂起泄漏）
-  cancelInterventionsForRun(wfId, myRun);
   // G4：收尾 detach 事件日志（强刷缓冲并关闭文件）
   detachEventLog();
   syncDebugRun(wfId);

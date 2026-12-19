@@ -4362,6 +4362,11 @@ body:has(.sm-pro-shell) .sm-companion__bar {
   background: var(--sm-beginner-bg);
 }
 
+.sm-beginner-session-message[tabindex="-1"]:focus {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
 .sm-beginner-session-message.is-user {
   align-self: flex-end;
   border-color: color-mix(in srgb, var(--sm-beginner-blue) 24%, var(--sm-beginner-line));

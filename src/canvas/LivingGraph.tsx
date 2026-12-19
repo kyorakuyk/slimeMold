@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
   ReactFlow,
   ReactFlowProvider,
+  useReactFlow,
   type Edge,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -14,6 +15,12 @@ import { LivingGraphNodeView, type LivingGraphFlowNode } from './LivingGraphNode
 
 interface LivingGraphProps {
   projection: GraphGrowthProjection;
+  focusRequest?: LivingGraphFocusRequest | null;
+}
+
+export interface LivingGraphFocusRequest {
+  nodeId: string;
+  requestId: number;
 }
 
 type ZoomMode = 'far' | 'near';
@@ -35,7 +42,7 @@ function capsuleForNode(
   return key ? capsules.get(key) : undefined;
 }
 
-export default function LivingGraph({ projection }: LivingGraphProps) {
+export default function LivingGraph({ projection, focusRequest }: LivingGraphProps) {
   const t = useT('ui');
   if (projection.nodes.length === 0 || projection.lastSequence === 0) {
     return (
@@ -51,16 +58,19 @@ export default function LivingGraph({ projection }: LivingGraphProps) {
 
   return (
     <ReactFlowProvider>
-      <LivingGraphCanvas projection={projection} />
+      <LivingGraphCanvas projection={projection} focusRequest={focusRequest} />
     </ReactFlowProvider>
   );
 }
 
-function LivingGraphCanvas({ projection }: LivingGraphProps) {
+function LivingGraphCanvas({ projection, focusRequest }: LivingGraphProps) {
   const t = useT('ui');
+  const { setCenter } = useReactFlow();
   const [zoomMode, setZoomMode] = useState<ZoomMode>('near');
   const [expandedCapsules, setExpandedCapsules] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedNodeId, setSelectedNodeId] = useState<string>();
+  const appliedFocusRequest = useRef<number | null>(null);
+  const centeredFocusRequest = useRef<number | null>(null);
   const cachedPositions = useRef<ReadonlyMap<string, GraphGrowthPosition>>(new Map());
   let fallbackRootIds = layoutFallbackRootIdsByNodes.get(projection.nodes);
   if (!fallbackRootIds) {
@@ -86,6 +96,24 @@ function LivingGraphCanvas({ projection }: LivingGraphProps) {
     const key = capsuleKey(node.graphId, node.moduleId);
     return !key || !capsulesByModule.has(key) || expandedCapsules.has(key);
   }), [projection.nodes, zoomMode, capsulesByModule, expandedCapsules]);
+
+  useEffect(() => {
+    if (!focusRequest || appliedFocusRequest.current === focusRequest.requestId) return;
+    const target = projection.nodes.find((node) => node.id === focusRequest.nodeId);
+    if (!target) return;
+    appliedFocusRequest.current = focusRequest.requestId;
+    setZoomMode('near');
+    setSelectedNodeId(target.id);
+    if (target.kind !== 'task' && target.kind !== 'attempt') return;
+    const key = capsuleKey(target.graphId, target.moduleId);
+    if (!key || !capsulesByModule.has(key)) return;
+    setExpandedCapsules((current) => {
+      if (current.has(key)) return current;
+      const next = new Set(current);
+      next.add(key);
+      return next;
+    });
+  }, [capsulesByModule, focusRequest, projection.nodes]);
 
   const ringByAttempt = useMemo(() => {
     const rings = new Map<string, GraphGrowthProjection['rings'][number]>();
@@ -129,6 +157,21 @@ function LivingGraphCanvas({ projection }: LivingGraphProps) {
   }), [visibleNodes, capsulesByModule, positions, expandedCapsules, ringByAttempt, toggleCapsule]);
 
   const visibleNodeIds = useMemo(() => new Set(flowNodes.map((node) => node.id)), [flowNodes]);
+  useEffect(() => {
+    if (
+      !focusRequest
+      || appliedFocusRequest.current !== focusRequest.requestId
+      || centeredFocusRequest.current === focusRequest.requestId
+      || !visibleNodeIds.has(focusRequest.nodeId)
+    ) return;
+    const position = positions.get(focusRequest.nodeId);
+    if (!position) return;
+    centeredFocusRequest.current = focusRequest.requestId;
+    const reduceMotion = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setCenter(position.x + 120, position.y + 50, { zoom: 1.1, duration: reduceMotion ? 0 : 300 });
+  }, [focusRequest, positions, setCenter, visibleNodeIds]);
   const flowEdges = useMemo<Edge[]>(() => projection.edges
     .filter((edge) => visibleNodeIds.has(edge.sourceId) && visibleNodeIds.has(edge.targetId))
     .map((edge) => ({

@@ -27,6 +27,23 @@ npm run tauri dev
 
 > 桌面端下 HTTP 请求经 Tauri plugin-http 由 Rust 侧转发，无 CORS 限制；插件目录扫描、文件对话框仅桌面端可用。
 
+### Linux 桌面开发（Ubuntu 24.04）
+
+准备 Node.js 22、npm、Git 和 Rust stable（含 Cargo）。在仓库根目录运行：
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
+npm ci --replace-registry-host=always
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib execution::
+npm run tauri -- dev
+```
+
+- 图形界面需要桌面会话。保存模型密钥还需已解锁的 Secret Service（如 GNOME Keyring）及会话 D-Bus。未设置 `XDG_DOCUMENTS_DIR` 时，默认项目位置为 `~/SlimeMold/`。
+- 没有桌面环境时，运行 `npm run headless -- examples/headless-demo.json` 即可验证本地工作流，不需要 Rust 或 API Key；这不验证原生窗口、文件对话框或密钥库。
+- 在 Linux 上用 `npm run tauri -- build --debug --bundles deb` 创建测试包（`src-tauri/target/debug/bundle/deb/`）。安装后手动检查：新建并保存项目，关闭重开，确认工作流可恢复。打包成功不等于通过桌面验收。
+
 ## 测试
 
 项目用 [Vitest](https://vitest.dev/) 做单元测试（纯逻辑模块，无需 UI）。

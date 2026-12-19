@@ -4,6 +4,7 @@
 //! resolution, Windows command handling, cwd fencing, and spawn orchestration.
 
 use std::collections::HashMap;
+#[cfg(any(windows, test))]
 use std::fs;
 use std::process::{Child, Command};
 use std::time::Duration;
@@ -13,7 +14,7 @@ use crate::dev_state::{lock_dev_operation, DEV_STATE};
 use crate::execution::process::{self, DevExecResult};
 use crate::file_authority::{dev_exec_path_allowed, has_multiple_hardlinks};
 #[cfg(unix)]
-use crate::file_authority::{open_unix_file_relative, stable_file_identity_from_file};
+use crate::file_authority::{open_unix_file_relative, StableFileIdentity};
 use crate::fs_guard::{
     canonicalize_dev_exec_args, dev_arg_path_lexically_safe, dev_arg_shell_safe,
     dev_exec_validate_paths, git_diff_pathspec_allowed, is_git_diff_revision,
@@ -133,6 +134,20 @@ pub(crate) fn dev_main_repo_git_allowed(args: &[String]) -> bool {
             && args[2] == "--verify"
             && args[3].starts_with("refs/heads/worker/w-")
             && safe_git_revision_arg(&args[3]))
+        || steward_ref_probe_allowed(args)
+}
+
+fn steward_ref_probe_allowed(args: &[String]) -> bool {
+    // Exact M2 names only. Probe from the bound base repository, never from a
+    // steward worktree. This does not grant checkout or mutation of a ref.
+    let name = match args {
+        [_, cmd, mode, reference] if cmd == "show-ref" && mode == "--verify" => reference,
+        [_, cmd, mode, quiet, reference]
+            if cmd == "show-ref" && mode == "--verify" && quiet == "--quiet" => reference,
+        _ => return false,
+    };
+    name.strip_prefix("refs/heads/worker/")
+        .is_some_and(crate::steward::worktree_name_is_valid)
 }
 
 /// 与 Node 侧 sanitizeEnv 对齐：凭据变量采用稳定 suffix 词元而非有限名单。
@@ -601,6 +616,43 @@ fn command_for_dev_exec(args: &[String]) -> Result<std::process::Command, String
     Ok(command)
 }
 
+/// Keep the descriptor open through fork: re-resolving a path in the child could
+/// select a different directory after the session's ownership check.
+#[cfg(unix)]
+fn bind_unix_cwd(
+    cmd: &mut Command,
+    path: &std::path::Path,
+    identity: &crate::fs_identity::StableDirectoryIdentity,
+) -> Result<(), String> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+
+    // Project the approved directory's dev/ino, never a fresh stat of path.
+    // open_unix_file_relative verifies the final descriptor against this pair.
+    let expected = StableFileIdentity {
+        volume_or_device: identity.volume_or_device,
+        file_or_inode: identity.file_or_inode,
+    };
+    let cwd_handle = open_unix_file_relative(
+        path,
+        libc::O_RDONLY | libc::O_DIRECTORY,
+        0,
+        None,
+        Some(&expected),
+    )?;
+    // SAFETY: the closure owns the descriptor and uses only async-signal-safe
+    // fchdir and errno capture between fork and exec. FD_CLOEXEC closes it on exec.
+    unsafe {
+        cmd.pre_exec(move || {
+            if libc::fchdir(cwd_handle.as_raw_fd()) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
 /// H4 GUI 受控命令执行：
 /// - 命令名白名单（DEV_ALLOWED_CMDS）；
 /// - cwd 归属分级——主仓库根**仅放行严格只读 git 管理命令**（rev-parse/worktree list 等），
@@ -747,28 +799,7 @@ pub(crate) fn dev_exec(
         error
     })?;
     #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        use std::os::unix::process::CommandExt;
-        let cwd_handle = open_unix_file_relative(
-            &canonical_cwd,
-            libc::O_RDONLY | libc::O_DIRECTORY,
-            0,
-            None,
-            Some(&_spawn_cwd_identity),
-        )?;
-        if stable_file_identity_from_file(&cwd_handle)? != _spawn_cwd_identity {
-            return Err("spawn cwd directory identity 已变化".into());
-        }
-        unsafe {
-            cmd.pre_exec(move || {
-                if libc::fchdir(cwd_handle.as_raw_fd()) != 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-    }
+    bind_unix_cwd(&mut cmd, &canonical_cwd, &spawn_cwd_identity)?;
     #[cfg(not(unix))]
     cmd.current_dir(&canonical_cwd);
     cmd.env_clear();
@@ -791,6 +822,30 @@ pub(crate) fn dev_exec(
         update_pending_worktree_after_success(&canonical_cwd, &args);
     }
     Ok(result)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn unix_cwd_rejects_replacement_and_keeps_the_bound_directory() {
+    let root = std::env::temp_dir().join(format!("slimemold-cwd-{}", rand::random::<u64>()));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let cwd = root.join("worker with spaces");
+    fs::create_dir(&cwd).unwrap();
+    fs::write(cwd.join("marker"), "original").unwrap();
+    let identity = crate::fs_identity::stable_directory_identity(&cwd).unwrap();
+    let mut command = Command::new("cat");
+    command.arg("marker");
+    bind_unix_cwd(&mut command, &cwd, &identity).unwrap();
+
+    fs::rename(&cwd, root.join("moved")).unwrap();
+    fs::create_dir(&cwd).unwrap();
+    fs::write(cwd.join("marker"), "replacement").unwrap();
+    assert!(bind_unix_cwd(&mut Command::new("cat"), &cwd, &identity).is_err());
+    let result = command.output().unwrap();
+    fs::remove_dir_all(root).unwrap();
+    assert!(result.status.success());
+    assert_eq!(result.stdout, b"original");
 }
 
 #[cfg(all(test, windows))]

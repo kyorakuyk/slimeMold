@@ -33,6 +33,7 @@ const DEV_TYPE_IDS = [
 export type DevGuiStatus = 'idle' | 'ready' | 'unavailable' | 'error';
 let devGuiStatus: DevGuiStatus = 'idle';
 let devGuiError: string | null = null;
+const devGuiStatusListeners = new Set<() => void>();
 let devSessionGeneration = 0;
 let activeHostGeneration: number | null = null;
 let ensureInFlight: Promise<ReturnType<typeof getDevSession>> | null = null;
@@ -51,6 +52,10 @@ async function clearStaleHostSession(generation: number): Promise<void> {
 export function getDevGuiStatus(): DevGuiStatus {
   return devGuiStatus;
 }
+export function subscribeDevGuiStatus(listener: () => void): () => void {
+  devGuiStatusListeners.add(listener);
+  return () => { devGuiStatusListeners.delete(listener); };
+}
 export function getDevGuiError(): string | null {
   return devGuiError;
 }
@@ -61,8 +66,10 @@ function isExpectedNonGitProjectFailure(error: unknown): boolean {
 }
 
 export function setDevGuiStatus(s: DevGuiStatus): void {
+  const changed = devGuiStatus !== s;
   devGuiStatus = s;
   if (s === 'ready') devGuiError = null;
+  if (changed) for (const listener of devGuiStatusListeners) listener();
 }
 
 export function registerGuiDevDefs(defs: NodeDefinition[]): void {

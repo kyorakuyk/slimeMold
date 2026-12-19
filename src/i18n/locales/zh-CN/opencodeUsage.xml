@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+  <string name="probe">查询 OpenCode Go 用量</string>
+  <string name="busyLocal">正在等待确认或读取…</string>
+  <string name="notice">只读官方用量，不发送模型请求，也不代表可用余额或自动发送已获授权。</string>
+  <string name="observed">观测于 {{time}}</string>
+  <string name="remaining">剩余 {{value}}%</string>
+  <string name="reset">重置：{{time}}</string>
+  <string name="rolling">滚动窗口</string>
+  <string name="weekly">周额度</string>
+  <string name="monthly">月额度</string>
+  <string name="windowLimited">该窗口已达上限</string>
+  <string name="stale">读数已过期，请手动重新检查。</string>
+  <string name="ineligible">此配置不匹配受支持的 OpenCode Go 接入点。</string>
+  <string name="busy">另一个查询尚未结束。</string>
+  <string name="cooldown">正在退避，请稍后手动检查。</string>
+  <string name="canceled">没有查询。</string>
+  <string name="binding-changed">Vault 已发生变化，没有采用这次结果。</string>
+  <string name="missing-key">无法安全读取此 Vault 的凭据。</string>
+  <string name="unauthorized">OpenCode 未接受此凭据。</string>
+  <string name="unentitled">该凭据没有可查的 OpenCode Go 资格。</string>
+  <string name="forbidden">OpenCode 拒绝了读取权限。</string>
+  <string name="rate-limited">OpenCode 限流，未自动重试。</string>
+  <string name="retryAfter">请至少等待 {{seconds}} 秒。</string>
+  <string name="redirect-blocked">已阻止重定向，未转发凭据。</string>
+  <string name="invalid-reading">读数缺失、过期或格式异常，余量未知。</string>
+  <string name="unavailable">这次没有取得读数，余量未知。</string>
+</resources>

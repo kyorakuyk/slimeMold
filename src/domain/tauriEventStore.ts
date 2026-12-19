@@ -105,13 +105,25 @@ export function createTauriEventStoreAdapter(
       return deps.readTextFile(path);
     },
 
-    async writeTextAtomic(path: string, text: string): Promise<void> {
+    async writeTextAtomic(path: string, text: string, beforeCommit?: () => void): Promise<void> {
       assertInsideRoot(normalizedRoot, path);
       const deps = await getDeps();
       await ensureAccess(deps);
       await deps.mkdir(dirname(path));
       const tmpPath = `${path}.tmp`;
+      beforeCommit?.();
       await deps.writeTextFile(tmpPath, text);
+      if (beforeCommit) {
+        try {
+          beforeCommit();
+        } catch (cause) {
+          await deps.remove(tmpPath).catch(() => {});
+          throw cause;
+        }
+        // A guarded user decision must never remove the old journal on a rename failure.
+        await deps.rename(tmpPath, path);
+        return;
+      }
       try {
         await deps.rename(tmpPath, path);
       } catch (error) {

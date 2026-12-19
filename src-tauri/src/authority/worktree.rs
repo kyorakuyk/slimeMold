@@ -14,7 +14,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::cleanup_lineage_policy::{cleanup_binding_matches, orphan_target_is_deleted_candidate};
 use crate::dev_state::{
-    lock_dev_operation, CleanupBinding, PendingWorktree, RegisteredWorktree, DEV_STATE,
+    lock_dev_operation, CleanupBinding, DevOperationGuard, PendingWorktree, RegisteredWorktree, DEV_STATE,
 };
 use crate::execution::dev_exec::{
     apply_dev_env, dev_main_repo_git_allowed, dev_sanitized_env, resolve_dev_program,
@@ -28,6 +28,9 @@ use crate::worktree_policy::{
     worker_branch_is_valid, worker_name_is_valid,
 };
 use crate::{assert_session_generation, dev_abs_of};
+
+#[path = "worktree_readback.rs"]
+mod worktree_readback;
 
 pub(crate) fn registered_worktree_identity_matches(
     registered: &RegisteredWorktree,
@@ -559,11 +562,14 @@ pub(crate) fn dev_main_repo_git_allowed_at(
     }
     dev_main_repo_git_allowed(args)
 }
-fn git_worktree_list(repo: &std::path::Path) -> Result<String, String> {
+fn git_worktree_list_transport(repo: &std::path::Path, nul_delimited: bool) -> Result<String, String> {
     let mut cmd = Command::new(resolve_dev_program("git"));
     cmd.arg("-C")
         .arg(repo)
         .args(["worktree", "list", "--porcelain"]);
+    if nul_delimited {
+        cmd.arg("-z");
+    }
     cmd.env_clear();
     for (key, value) in dev_sanitized_env() {
         cmd.env(key, value);
@@ -572,8 +578,20 @@ fn git_worktree_list(repo: &std::path::Path) -> Result<String, String> {
     if result.code != 0 {
         return Err("Git worktree list probe 失败".to_string());
     }
-    validate_git_worktree_porcelain(&result.stdout)?;
     Ok(result.stdout)
+}
+
+fn git_worktree_list(repo: &std::path::Path) -> Result<String, String> {
+    let listing = git_worktree_list_transport(repo, false)?;
+    validate_git_worktree_porcelain(&listing)?;
+    Ok(listing)
+}
+
+pub(crate) fn verify_exact_worktree_head(
+    repo: &std::path::Path, target: &std::path::Path, branch: &str, head: &str,
+) -> Result<(), String> {
+    let listing = git_worktree_list_transport(repo, true)?;
+    worktree_readback::exact_head(&listing, target, branch, head)
 }
 
 fn git_worktree_is_listed(
@@ -735,7 +753,15 @@ fn preserve_branch_only_orphan(
 /// 登记一个 worktree（前端 dev.worktree.create 成功后调用；支持相对路径基于主仓库根解析）。
 #[tauri::command]
 pub(crate) fn dev_register_worktree(path: String, generation: u64) -> Result<String, String> {
-    let _operation_guard = lock_dev_operation();
+    let guard = lock_dev_operation();
+    register_worktree_locked(&guard, path, generation)
+}
+
+/// Same checks as the original H4 registration, with a typed witness that its
+/// caller already holds the process/cross-process operation guard. Not IPC.
+pub(crate) fn register_worktree_locked(
+    _guard: &DevOperationGuard, path: String, generation: u64,
+) -> Result<String, String> {
     assert_session_generation(generation, "dev_register_worktree")?;
     let (base, base_identity, registration_generation) = {
         let state = DEV_STATE.lock().unwrap();

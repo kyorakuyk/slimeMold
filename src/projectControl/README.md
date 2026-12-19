@@ -72,6 +72,7 @@
 | 恢复事实 | `workerRecoveryFactsCanonicalJson.ts` | 输出稳定顺序的 JSON 表示。 | `canonicalizeJsonValue` |
 | 恢复事实 | `workerRecoveryFactsFingerprint.ts` | 对规范化 facts 产生 canonical JSON 与 fingerprint。 | `canonicalizeWorkerRecoveryFactsV1`、`fingerprintWorkerRecoveryFactsV1` |
 | 恢复事实 | `workerRecoveryFacts.ts` | 从可信 cleanup receipt 协调已完成清理，并识别未知副作用对应的 Run。 | `reconcileSuccessfulCleanupReceipts`、`cleanupUnknownRunIds` |
+| 人工反馈记录 | `workerFeedbackDecision.ts` | 将显式人工选项绑定到当前等待请求并追加一条可追溯回执；不恢复执行或更改权限。 | `workerFeedbackView`、`recordWorkerFeedbackChoice` |
 | Recovery 决定与命令 | `workerRecoveryCapabilityProjection.ts` | 从 canonical recovery plan 投影当前可点击的 retry/skip actions（不含 inspect）。 | `projectWorkerRecoveryActions` |
 | Recovery 决定与命令 | `workerRecoveryDecisionPrecondition.ts` | 比较提交前重新读取的 facts 与已捕获决定，拒绝 stale/drift。 | `assertWorkerRecoveryDecisionPrecondition` |
 | Recovery 决定与命令 | `workerRecoveryDecisionPersistence.ts` | 持久化 decision admission/commit 状态并实施锁与 CAS 冲突处理。 | `WorkerRecoveryDecisionPersistence`、`WorkerRecoveryDecisionCasError` |

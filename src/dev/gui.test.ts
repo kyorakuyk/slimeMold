@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NodeDefinition } from '../types/node';
+import { mkdir, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { getNodeDef, useRegistryStore } from '../store/registryStore';
 import {
   ensureGuiDevSession,
@@ -25,6 +26,9 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   readTextFile: vi.fn(async () => ''),
 }));
 
+const acceptancePath = '/tmp/slimemold-m2/project/.slimemold/acceptance/records.jsonl';
+const openError = (path: string, error: string) => `failed to open file at path: ${path} with error: ${error}`;
+const linuxMissing = 'No such file or directory (os error 2)';
 const devDef = {
   typeId: 'dev.worktree.create',
 } as NodeDefinition;
@@ -32,6 +36,9 @@ const devDef = {
 describe('GUI DevSession registry bridge', () => {
   beforeEach(() => {
     useRegistryStore.setState({ defs: {} });
+    vi.mocked(readTextFile).mockReset().mockResolvedValue('');
+    vi.mocked(mkdir).mockClear();
+    vi.mocked(writeTextFile).mockClear();
     invoke.mockReset();
     invoke.mockImplementation(async () => '');
     Object.defineProperty(window, '__TAURI_INTERNALS__', {
@@ -92,6 +99,54 @@ describe('GUI DevSession registry bridge', () => {
     expect(secondSession).toBe(firstSession);
   });
 
+  it.each([linuxMissing, '文件或目录不存在 (os error 2)'])(
+    'opens a fresh Linux project without creating a missing acceptance journal: %s', async (error) => {
+    invoke.mockImplementation(async (command) => command === 'dev_init_session' ? 31 : '');
+    vi.mocked(readTextFile).mockRejectedValueOnce(openError(acceptancePath, error));
+
+    const session = await ensureGuiDevSession('/tmp/slimemold-m2/project');
+
+    expect(invoke).toHaveBeenCalledWith('dev_init_session', { baseRepo: '/tmp/slimemold-m2/project' });
+    expect(readTextFile).toHaveBeenCalledOnce();
+    expect(readTextFile).toHaveBeenCalledWith(acceptancePath);
+    expect(mkdir).not.toHaveBeenCalled();
+    expect(writeTextFile).not.toHaveBeenCalled();
+    expect(session?.hostGeneration).toBe(31);
+    expect(session?.listAcceptances()).toEqual([]);
+    expect(getDevGuiStatus()).toBe('ready');
+    expect(getNodeDef(devDef.typeId)).toBeDefined();
+  });
+
+  it.each([
+    'forbidden path: ' + acceptancePath,
+    openError(acceptancePath, 'Permission denied (os error 13)'),
+    'forbidden path: ' + acceptancePath + ' (os error 2)',
+    openError(acceptancePath, 'Too many levels of symbolic links (os error 40)'),
+    openError('/tmp/unrelated/records.jsonl', linuxMissing),
+  ])('fails closed on a rejected acceptance read: %s', async (error) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    invoke.mockImplementation(async (command) => command === 'dev_init_session' ? 31 : '');
+    vi.mocked(readTextFile).mockRejectedValueOnce(error);
+
+    expect(await ensureGuiDevSession('/tmp/slimemold-m2/project')).toBeNull();
+    expect(getDevGuiError()).toBe(error);
+    expect(getDevGuiStatus()).toBe('error');
+    expect(getNodeDef(devDef.typeId)).toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith('dev_clear_session', { generation: 31 });
+  });
+
+  it('never treats a malformed acceptance journal as missing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    invoke.mockImplementation(async (command) => command === 'dev_init_session' ? 31 : '');
+    vi.mocked(readTextFile).mockResolvedValueOnce('{}\n');
+
+    expect(await ensureGuiDevSession('/tmp/slimemold-m2/project')).toBeNull();
+    expect(getDevGuiError()).toMatch(/Acceptance JSONL/);
+    expect(getDevGuiStatus()).toBe('error');
+    expect(getNodeDef(devDef.typeId)).toBeUndefined();
+    expect(invoke).toHaveBeenCalledWith('dev_clear_session', { generation: 31 });
+  });
+
   it('keeps the initialization reason observable while remaining unavailable', async () => {
     invoke.mockImplementation(async (command: string, _args?: unknown) => {
       if (command === 'dev_init_session') throw new Error('Git top-level probe 失败');
@@ -100,6 +155,7 @@ describe('GUI DevSession registry bridge', () => {
 
     expect(await ensureGuiDevSession('C:/repo')).toBeNull();
     expect(getDevGuiError()).toBe('Git top-level probe 失败');
+    expect(readTextFile).not.toHaveBeenCalled();
   });
 
   it('treats a non-Git project as unavailable without an error-level console event', async () => {

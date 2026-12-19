@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { CheckCircle2, CircleDashed, Loader2, Send } from 'lucide-react';
 import type {
   ProjectSessionPanelViewProps,
@@ -8,6 +9,7 @@ import { WORKER_RUNTIME_ERROR_MESSAGES } from '../../app/workerRuntimeErrorMessa
 type ProjectSessionConversationSectionProps = Pick<
   ProjectSessionPanelViewProps,
   | 'session'
+  | 'sourceMessage'
   | 'busy'
   | 'streamingText'
   | 'localResponse'
@@ -21,6 +23,7 @@ type ProjectSessionConversationSectionProps = Pick<
 
 export default function ProjectSessionConversationSection({
   session,
+  sourceMessage,
   busy,
   streamingText,
   localResponse,
@@ -32,6 +35,12 @@ export default function ProjectSessionConversationSection({
   error,
   t,
 }: ProjectSessionConversationSectionProps) {
+  const target = useRef<HTMLDivElement>(null);
+  const matches = sourceMessage ? session.messages.filter(message => message.id === sourceMessage.id) : [];
+  const focused = matches.length === 1 && matches[0].role === 'user' ? matches[0] : undefined;
+  useEffect(() => {
+    if (focused) target.current?.focus();
+  }, [sourceMessage, focused?.id]);
   const displayedError = error === WORKER_RUNTIME_ERROR_MESSAGES.projectNotSaved
     ? t('session.error.workerProjectNotSaved')
     : error === WORKER_RUNTIME_ERROR_MESSAGES.projectContextChanged
@@ -52,7 +61,7 @@ export default function ProjectSessionConversationSection({
 
       <div className="sm-beginner-session-messages">
         {session.messages.map((message) => (
-          <div key={message.id} className={`sm-beginner-session-message is-${message.role}`}>
+          <div key={message.id} ref={message === focused ? target : undefined} tabIndex={message === focused ? -1 : undefined} className={`sm-beginner-session-message is-${message.role}`}>
             <span className="sm-beginner-session-message-role">
               {message.role === 'user' ? t('session.you') : t('session.master')}
             </span>

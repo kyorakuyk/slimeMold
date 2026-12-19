@@ -40,7 +40,7 @@ export interface EventStoreLock {
  */
 export interface EventStoreAdapter {
   readText(path: string): Promise<string | null>;
-  writeTextAtomic(path: string, text: string): Promise<void>;
+  writeTextAtomic(path: string, text: string, beforeCommit?: () => void): Promise<void>;
   acquireLock(path: string): Promise<EventStoreLock>;
 }
 
@@ -123,14 +123,25 @@ export class NodeFileEventStoreAdapter implements EventStoreAdapter {
     }
   }
 
-  async writeTextAtomic(path: string, text: string): Promise<void> {
+  async writeTextAtomic(path: string, text: string, beforeCommit?: () => void): Promise<void> {
     this.assertInsideRoot(path);
     const fs = await import('node:fs/promises');
     await this.assertRealPathInsideRoot(path, fs);
     await fs.mkdir(dirname(path), { recursive: true });
     await this.assertRealPathInsideRoot(path, fs);
     const tmpPath = `${path}.${process.pid}.${Date.now()}.tmp`;
+    beforeCommit?.();
     await fs.writeFile(tmpPath, text, 'utf8');
+    if (beforeCommit) {
+      try {
+        beforeCommit();
+      } catch (cause) {
+        await fs.unlink(tmpPath).catch(() => {});
+        throw cause;
+      }
+      await fs.rename(tmpPath, path);
+      return;
+    }
     try {
       await fs.rename(tmpPath, path);
     } catch (error) {
@@ -256,7 +267,8 @@ export class InMemoryEventStoreAdapter implements EventStoreAdapter {
     return this.files.get(path) ?? null;
   }
 
-  async writeTextAtomic(path: string, text: string): Promise<void> {
+  async writeTextAtomic(path: string, text: string, beforeCommit?: () => void): Promise<void> {
+    beforeCommit?.();
     this.files.set(path, text);
   }
 
@@ -631,7 +643,11 @@ export class EventStreamRepository {
     }
   }
 
-  async append(event: DomainEvent, expectedLastSequence: number): Promise<EventAppendResult> {
+  async append(
+    event: DomainEvent,
+    expectedLastSequence: number,
+    beforeCommit?: (current: ParsedEventStream) => void,
+  ): Promise<EventAppendResult> {
     const lock = await this.adapter.acquireLock(this.lockPath);
     try {
       const parsed = parseEventStream(await this.adapter.readText(this.eventsPath));
@@ -642,6 +658,8 @@ export class EventStreamRepository {
         );
       }
 
+      const assertCommit = beforeCommit ? () => beforeCommit(parsed) : undefined;
+      assertCommit?.();
       const existing = parsed.events.find((item) => item.eventId === event.eventId);
       if (existing) {
         if (!equivalentEvents(existing, event)) {
@@ -673,7 +691,7 @@ export class EventStreamRepository {
         );
       }
       assertReplayableEvents(events);
-      await this.adapter.writeTextAtomic(this.eventsPath, serializeEventStream(events));
+      await this.adapter.writeTextAtomic(this.eventsPath, serializeEventStream(events), assertCommit);
       return {
         appended: true,
         event,

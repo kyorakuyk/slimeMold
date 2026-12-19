@@ -35,7 +35,7 @@ import { useT } from '../i18n/useT';
 
 const nodeTypes = { base: BaseNode, proxyIn: ProxyPortNode, proxyOut: ProxyPortNode } as unknown as NodeTypes;
 
-export default function SubgraphEditor({ subgraphId }: { subgraphId: string }) {
+export default function SubgraphEditor({ subgraphId, isActive = true }: { subgraphId: string; isActive?: boolean }) {
   const t = useT('ui');
   const sg = useWorkflowStore((s) => s.subgraphs[subgraphId]);
   const saveSubgraphDef = useWorkflowStore((s) => s.saveSubgraphDef);
@@ -131,18 +131,27 @@ export default function SubgraphEditor({ subgraphId }: { subgraphId: string }) {
     );
   }, [sg]);
 
-  const onNodesChange = (changes: NodeChange<FlowNode>[]) =>
+  const onNodesChange = (changes: NodeChange<FlowNode>[]) => {
+    if (!isActive) return;
     setInnerNodes((ns) =>
       applyNodeChanges(
         changes.filter((c) => c.type === 'add' || (c.id !== PROXY_IN_ID && c.id !== PROXY_OUT_ID)),
         ns,
       ),
     );
-  const onEdgesChange = (changes: EdgeChange<FlowEdge>[]) => setEdges((es) => applyEdgeChanges(changes, es));
-  const onConnect = (c: Connection) => setEdges((es) => addEdge({ ...c, id: `e-${c.source}-${c.target}-${Date.now()}` }, es));
+  };
+  const onEdgesChange = (changes: EdgeChange<FlowEdge>[]) => {
+    if (!isActive) return;
+    setEdges((es) => applyEdgeChanges(changes, es));
+  };
+  const onConnect = (c: Connection) => {
+    if (!isActive) return;
+    setEdges((es) => addEdge({ ...c, id: `e-${c.source}-${c.target}-${Date.now()}` }, es));
+  };
 
   // 在子图内部添加一个节点（双击空白弹窗后调用），仅写入本地 innerNodes，退出时由 close 写回 def
   const addNodeInSubgraph = (payload: PickPayload, flow: { x: number; y: number }) => {
+    if (!isActive) return;
     if (payload.kind === 'subgraph') return; // 子图内暂不允许再嵌套子图引用
     const def = defs[payload.id];
     if (!def) return;
@@ -165,6 +174,7 @@ export default function SubgraphEditor({ subgraphId }: { subgraphId: string }) {
    * 保存后同步父图代理端口，使引用该定义的画布投影保持一致（ADR-SM-017）。
    */
   const close = () => {
+    if (!isActive) return;
     // 写回子图定义：排除虚拟代理端点节点；涉及代理节点的连线转为子图对外端口语义
     const innerNodesArr = innerNodes;
     const innerNodesForWrite = innerNodesArr.map((n) => ({
@@ -271,6 +281,7 @@ export default function SubgraphEditor({ subgraphId }: { subgraphId: string }) {
         </span>
         <button
           className="ml-auto flex items-center gap-1 rounded-md border border-line px-3 py-1 text-[12.5px] text-ink transition-colors hover:bg-paper-soft"
+          disabled={!isActive}
           onClick={close}
         >
           <X size={14} /> {t('canvas.subgraph.finish')}
@@ -287,6 +298,7 @@ export default function SubgraphEditor({ subgraphId }: { subgraphId: string }) {
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             addNode={addNodeInSubgraph}
+            isActive={isActive}
           />
         </ReactFlowProvider>
       </div>
@@ -303,6 +315,7 @@ function InnerFlow({
   onEdgesChange,
   onConnect,
   addNode,
+  isActive,
 }: {
   nodes: FlowNode[];
   edges: FlowEdge[];
@@ -311,11 +324,13 @@ function InnerFlow({
   onEdgesChange: (c: EdgeChange<FlowEdge>[]) => void;
   onConnect: (c: Connection) => void;
   addNode: (payload: PickPayload, flow: { x: number; y: number }) => void;
+  isActive: boolean;
 }) {
   const { screenToFlowPosition } = useReactFlow();
   const [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
 
   const onDoubleClick = (e: React.MouseEvent) => {
+    if (!isActive) return;
     // 仅当双击的是画布空白处（pane）时弹窗，避免双击节点也触发
     const t = e.target as HTMLElement;
     if (!t.classList.contains('react-flow__pane')) return;
@@ -323,7 +338,7 @@ function InnerFlow({
   };
 
   const onPick = (payload: PickPayload) => {
-    if (picker) {
+    if (isActive && picker) {
       const flow = screenToFlowPosition({ x: picker.x, y: picker.y });
       addNode(payload, flow);
     }
@@ -340,7 +355,12 @@ function InnerFlow({
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         connectionMode={ConnectionMode.Loose}
-        deleteKeyCode={['Backspace', 'Delete', 'Enter']}
+        deleteKeyCode={isActive ? ['Backspace', 'Delete', 'Enter'] : null}
+        nodesDraggable={isActive}
+        nodesConnectable={isActive}
+        elementsSelectable={isActive}
+        edgesReconnectable={isActive}
+        disableKeyboardA11y={!isActive}
         fitView
         fitViewOptions={{ padding: 0.2 }}
         proOptions={{ hideAttribution: true }}
@@ -348,7 +368,7 @@ function InnerFlow({
       >
         <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="rgba(255,255,255,0.08)" />
       </ReactFlow>
-      {picker && (
+      {isActive && picker && (
         <NodePickerModal screenPos={picker} onSelect={onPick} onClose={() => setPicker(null)} />
       )}
     </div>

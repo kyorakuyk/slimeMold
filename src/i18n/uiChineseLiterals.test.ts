@@ -22,6 +22,7 @@ const TARGET_FILES = [
   'src/canvas/useCanvasContextMenu.tsx',
   'src/canvas/useCanvasNodePicker.tsx',
   'src/components/LeftSidebar.tsx',
+  'src/components/InboxPanel.tsx',
   'src/App.tsx',
   'src/components/OrchestratorPanel.tsx',
   'src/components/useOrchestratorPanelActions.ts',
@@ -108,6 +109,7 @@ const NAMESPACE_CANDIDATES: Record<(typeof TARGET_FILES)[number], string[]> = {
   'src/canvas/useCanvasContextMenu.tsx': ['ui'],
   'src/canvas/useCanvasNodePicker.tsx': ['ui'],
   'src/components/LeftSidebar.tsx': ['panels'],
+  'src/components/InboxPanel.tsx': ['panels'],
   'src/App.tsx': ['ui'],
   'src/components/OrchestratorPanel.tsx': ['panels'],
   'src/components/useOrchestratorPanelActions.ts': ['panels'],
@@ -186,11 +188,7 @@ const EXCEPTIONS = [
     fragment: "name: '新角色'",
     reason: 'This is the user-editable default name persisted for a newly created role, not interface chrome.',
   },
-  {
-    path: 'src/components/InterventionModal.tsx',
-    fragment: "rejectIntervention(r.wfId, r.runId, r.nodeId, '人工取消')",
-    reason: 'This stable cancellation reason is written to the intervention execution record; localizing it would alter persisted provenance.',
-  },
+
   {
     path: 'src/components/projectSession/useProjectSessionWorkerActions.ts',
     fragment: '用户在项目驾驶舱选择 ${decision}',

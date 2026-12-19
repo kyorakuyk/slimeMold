@@ -231,6 +231,13 @@ async function saveProjectFileUnlocked(file: ProjectFile, existingRoot?: string)
 
   if (isTauri) {
     const { mkdir, writeTextFile, exists } = await import('@tauri-apps/plugin-fs');
+    // Unix 项目首次保存时根目录可能尚不存在；必须先建根目录，再等待
+    // 宿主明确授权 .slimemold，不能依赖打开项目后的异步授权或通配符。
+    if (root.startsWith('/') && !root.startsWith('//')) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await mkdir(root, { recursive: true });
+      await invoke('grant_project_access', { path: root });
+    }
     await mkdir(cfg, { recursive: true });
     await mkdir(wfDir, { recursive: true });
     await mkdir(runsDir, { recursive: true });

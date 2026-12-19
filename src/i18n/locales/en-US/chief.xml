@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+  <string name="split">Split into threads</string>
+  <string name="limit">Up to {{count}} threads per batch. Edit the line breaks to continue.</string>
+  <string name="review">Review parallel discussions</string>
+  <string name="back">Back to draft</string>
+  <string name="notice">Confirm to send {{count}} independent requests to {{model}}. Each receives only its question and the history you select. No code runs.</string>
+  <string name="lane">Thread {{n}}</string>
+  <string name="context">History for thread {{n}}</string>
+  <string name="choose">Choose the discussion to continue or explicitly start fresh</string>
+  <string name="fresh">Start fresh without history</string>
+  <string name="prefix">Fork from this answer, inheriting only the {{count}} completed turns up to this point.</string>
+  <string name="launch">Send {{count}} parallel requests</string>
+  <string name="brief">Original instruction · {{index}} / {{count}}</string>
+  <string name="origin">Go to original discussion</string>
+</resources>

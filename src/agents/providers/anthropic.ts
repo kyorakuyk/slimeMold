@@ -78,7 +78,7 @@ export async function chatAnthropic(
       accept: 'text/event-stream',
     },
     body: JSON.stringify(body),
-  });
+  }, true);
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`Anthropic 请求失败 (${res.status}): ${text.slice(0, 300)}`);

@@ -15,6 +15,7 @@ import {
 import { isTauri } from '../../platform/env';
 import type { ApiVault, Protocol } from '../../types/agent';
 import { useT } from '../../i18n/useT';
+import { OpenCodeUsageProbe, supportsGoUsage } from './OpenCodeUsageProbe';
 
 /* ---------------- APIKEYS：集中管理系统密钥库中的 API 接入点（网址 + 密钥） ---------------- */
 const PROTOCOLS: Protocol[] = ['openai', 'anthropic', 'ollama'];
@@ -72,7 +73,11 @@ export default function ApiKeysSection() {
   const [checks, setChecks] = useState<Record<string, ApiKeysCheck>>({});
   const [checking, setChecking] = useState<string | null>(null);
 
-  const refresh = async () => setVaults(await listVaults());
+  const [vaultRevision, setVaultRevision] = useState(0);
+  const refresh = async () => {
+    setVaults(await listVaults());
+    setVaultRevision(rev => rev + 1);
+  };
 
   // 一次性迁移：旧 Endpoint（saveEndpoint 写入）自动转为 Vault 后清空旧条目。
   const migrateLegacy = async () => {
@@ -319,6 +324,7 @@ export default function ApiKeysSection() {
                     </div>
                   </div>
                   <p className="mt-0.5 truncate text-[11px]" style={{ color: 'var(--sm-ink-faint)' }}>{v.baseUrl}</p>
+                  {isTauri && supportsGoUsage(v) && <OpenCodeUsageProbe key={v.id + ':' + vaultRevision} vaultId={v.id} />}
                   {chk?.errorKey === 'missingKey' && <p className="mt-0.5 text-[11px]" style={{ color: 'var(--sm-err)' }}>{t('settings.apikeys.missingKey')}</p>}
                   {chk?.errorKey === 'noModels' && <p className="mt-0.5 text-[11px]" style={{ color: 'var(--sm-err)' }}>{t('settings.apikeys.noModels')}</p>}
                   {chk?.errorText && <p className="mt-0.5 text-[11px]" style={{ color: 'var(--sm-err)' }}>{chk.errorText}</p>}

@@ -3,14 +3,17 @@ import { X } from 'lucide-react';
 import { STARTER_TEMPLATES } from '../data/starterTemplates';
 import { useWorkflowStore } from '../store/workflowStore';
 import { useT } from '../i18n/useT';
+import { isReplayLocked } from '../app/replayLock';
 
 /** 示例库次级窗口：居中弹窗，模板以网格排列，超出部分滚轮滚动 */
 export default function ExamplesModal({ onClose }: { onClose: () => void }) {
   const t = useT('modals');
   const tBeginner = useT('beginner');
   const loadGraph = useWorkflowStore((s) => s.loadGraph);
+  const replayLocked = isReplayLocked();
 
   const apply = (id: string) => {
+    if (isReplayLocked()) return;
     const tpl = STARTER_TEMPLATES.find((x) => x.id === id);
     if (!tpl) return;
     const { nodes, edges } = tpl.build();
@@ -69,6 +72,7 @@ export default function ExamplesModal({ onClose }: { onClose: () => void }) {
             {STARTER_TEMPLATES.map((tpl) => (
               <button
                 key={tpl.id}
+                disabled={replayLocked}
                 onClick={() => apply(tpl.id)}
                 className="group flex flex-col rounded-xl border p-3 text-left transition-all duration-150 hover:-translate-y-0.5"
                 style={{ background: 'var(--sm-bg-soft)', borderColor: 'var(--sm-line)' }}

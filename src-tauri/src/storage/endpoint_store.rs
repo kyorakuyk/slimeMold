@@ -3,7 +3,7 @@
 //! This module owns AppData endpoint/vault persistence and AES-GCM API-key
 //! encryption. Generic OS-keyring credentials remain in `credentials`.
 
-use std::fs;
+use std::{fs, io::Read};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
@@ -210,6 +210,85 @@ fn strip_endpoint_api_key(json: &str) -> String {
     }
 }
 
+/// Encrypted-record scope for the one-purpose OpenCode Go usage probe. This is
+/// not serializable, does not contain plaintext credentials, and is host-only.
+pub(crate) struct GoVaultBinding {
+    pub(crate) id: String,
+    pub(crate) label: String,
+    pub(crate) revision: [u8; 32],
+    encrypted: String,
+}
+
+fn read_bounded(path: &std::path::Path, max: usize) -> Option<String> {
+    let mut bytes = Vec::new();
+    fs::File::open(path).ok()?.take((max + 1) as u64).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > max {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}
+
+pub(crate) fn read_go_vault_binding(app: &AppHandle, id: &str) -> Option<GoVaultBinding> {
+    // No legacy fallback and no creates/repairs when the user asks to read usage.
+    let dir = app.path().app_data_dir().ok()?;
+    let json = read_bounded(&dir.join("endpoints.json"), 2 * 1024 * 1024)?;
+    parse_go_vault_binding(&json, id)
+}
+
+pub(crate) fn parse_go_vault_binding(json: &str, id: &str) -> Option<GoVaultBinding> {
+    use sha2::{Digest, Sha256};
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ProbeVault {
+        id: String,
+        label: String,
+        base_url: String,
+        protocol: String,
+        api_key: String,
+    }
+    if !id.starts_with("vault-") || id.len() <= 6 || id.len() > 96
+        || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return None;
+    }
+    let items: Vec<(String, String)> = serde_json::from_str(json).ok()?;
+    let mut selected = items.iter().filter(|(name, _)| name == id);
+    let (_, raw) = selected.next()?;
+    if selected.next().is_some() {
+        return None;
+    }
+    let record: ProbeVault = serde_json::from_str(raw).ok()?;
+    // Existing Foyer Chat Completions is the sole supported exact Go channel.
+    const BASE: &str = "https://opencode.ai/inference/go/openai/v1";
+    if record.id != id || record.protocol != "openai" ||
+        (record.base_url != BASE && record.base_url.strip_suffix('/') != Some(BASE)) {
+        return None;
+    }
+    // Require a canonical nonempty AES-GCM record. A value shaped like
+    // ciphertext must NOT be forwarded if authenticated decryption fails.
+    let bytes = base64_decode(&record.api_key).ok()?;
+    if !(29..=1024).contains(&bytes.len()) || base64_encode(&bytes) != record.api_key {
+        return None;
+    }
+    let label = record.label.chars()
+        .filter(|c| !c.is_control() && !matches!(*c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .take(60).collect();
+    Some(GoVaultBinding {
+        id: record.id, label, revision: Sha256::digest(raw.as_bytes()).into(), encrypted: record.api_key,
+    })
+}
+
+pub(crate) fn resolve_go_vault_key(app: &AppHandle, binding: &GoVaultBinding) -> Option<String> {
+    let dir = app.path().app_data_dir().ok()?;
+    let existing = read_bounded(&dir.join("master.key"), 256)?;
+    let trimmed = existing.trim();
+    let bytes = base64_decode(trimmed).ok()?;
+    if base64_encode(&bytes) != trimmed {
+        return None;
+    }
+    let master: [u8; 32] = bytes.try_into().ok()?;
+    decrypt_api_key_with_material(&binding.encrypted, &master)
+}
+
 /* ---------------- 接入点 apiKey 加密（AES-GCM，主密钥存于密钥库） ---------------- */
 // endpoints.json 落盘时 apiKey 以密文存储，避免明文泄露；运行时按 name 解密取回。
 const MASTER_KEY_ENTRY: &str = "___sm_master_key___";
@@ -279,14 +358,25 @@ fn encrypt_api_key(app: &AppHandle, plain: &str) -> Result<String, String> {
 
 /// 解密经 encrypt_api_key 得到的密文 → 明文；失败返回 None。
 fn decrypt_api_key(app: &AppHandle, b64: &str) -> Option<String> {
-    use aes_gcm::aead::Aead;
-    use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
     let bytes = base64_decode(b64).ok()?;
     if bytes.len() < 12 {
         return None;
     }
     let key = get_master_key(app).ok()?;
-    let cipher = Aes256Gcm::new(&key.into());
+    decrypt_api_key_bytes(&bytes, &key)
+}
+
+fn decrypt_api_key_with_material(b64: &str, key: &[u8; 32]) -> Option<String> {
+    decrypt_api_key_bytes(&base64_decode(b64).ok()?, key)
+}
+
+fn decrypt_api_key_bytes(bytes: &[u8], key: &[u8; 32]) -> Option<String> {
+    use aes_gcm::aead::Aead;
+    use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
+    if bytes.len() < 12 {
+        return None;
+    }
+    let cipher = Aes256Gcm::new(key.into());
     let (nonce_raw, ct) = bytes.split_at(12);
     let nonce = Nonce::from_slice(nonce_raw);
     let pt = cipher.decrypt(nonce, ct).ok()?;
@@ -382,5 +472,17 @@ mod tests {
             plain,
             "AES-GCM 往返应还原明文"
         );
+        let id = "vault-synthetic";
+        let row = serde_json::json!({
+            "id": id, "label": "fixture only", "protocol": "openai",
+            "baseUrl": "https://opencode.ai/inference/go/openai/v1", "apiKey": b64
+        }).to_string();
+        let store = serde_json::json!([[id, row]]).to_string();
+        let record = super::parse_go_vault_binding(&store, id).unwrap();
+        assert_eq!(
+            super::decrypt_api_key_with_material(&record.encrypted, &[7u8; 32]).as_deref(),
+            Some(plain)
+        );
+        assert_eq!(super::decrypt_api_key_with_material(&record.encrypted, &[8u8; 32]), None);
     }
 }

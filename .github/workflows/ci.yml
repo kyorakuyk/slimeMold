@@ -33,3 +33,50 @@ jobs:
         # headless-demo.json 仅含本地节点（input/template/if/expr/output），无需 API Key。
         # exit code 0 = 无失败节点；2 = 有失败节点（CI 会以此失败）。
         run: npm run headless -- examples/headless-demo.json
+
+  linux-desktop:
+    name: Linux desktop (native execution + Debian package)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install Tauri and Secret Service build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev \
+            xvfb xauth x11-utils
+          rustup default stable
+      - run: npm ci --replace-registry-host=always
+      - name: Run native Rust unit tests
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: Build and inspect the desktop package (no release upload)
+        run: |
+          npm run tauri -- build --debug --bundles deb
+          dpkg-deb --info src-tauri/target/debug/bundle/deb/*.deb
+      - name: Verify the installed Linux application opens a window
+        run: |
+          sudo apt-get install -y ./src-tauri/target/debug/bundle/deb/*.deb
+          xvfb-run -a -s '-screen 0 1280x800x24' bash -euo pipefail -c '
+            export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1
+            slime-mold > "$RUNNER_TEMP/slimemold-launch.log" 2>&1 &
+            app=$!
+            trap "kill $app 2>/dev/null || true" EXIT
+            for try in {1..40}; do
+              if ! kill -0 "$app" 2>/dev/null; then break; fi
+              tree=$(xwininfo -root -tree)
+              if grep -Fq SlimeMold <<< "$tree"; then exit 0; fi
+              sleep 1
+            done
+            cat "$RUNNER_TEMP/slimemold-launch.log"
+            exit 1
+          '

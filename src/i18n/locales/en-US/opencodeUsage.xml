@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+  <string name="probe">Check OpenCode Go usage</string>
+  <string name="busyLocal">Waiting for confirmation or reading usage…</string>
+  <string name="notice">Official usage only. This does not send a model request, establish spendable balance, or authorize automatic sends.</string>
+  <string name="observed">Observed at {{time}}</string>
+  <string name="remaining">{{value}}% remaining</string>
+  <string name="reset">Resets: {{time}}</string>
+  <string name="rolling">Rolling window</string>
+  <string name="weekly">Weekly</string>
+  <string name="monthly">Monthly</string>
+  <string name="windowLimited">Window limit reached</string>
+  <string name="stale">Reading expired. Check again manually.</string>
+  <string name="ineligible">This Vault does not match the supported OpenCode Go endpoint.</string>
+  <string name="busy">Another probe is still in progress.</string>
+  <string name="cooldown">Probe cooling down. Check again manually later.</string>
+  <string name="canceled">No lookup was sent.</string>
+  <string name="binding-changed">Vault changed. This result was not applied.</string>
+  <string name="missing-key">The credential could not be read securely from this Vault.</string>
+  <string name="unauthorized">OpenCode did not accept this credential.</string>
+  <string name="unentitled">This credential does not have OpenCode Go entitlement.</string>
+  <string name="forbidden">OpenCode denied access to this reading.</string>
+  <string name="rate-limited">OpenCode rate-limited the probe. No automatic retry.</string>
+  <string name="retryAfter">Wait at least {{seconds}} seconds.</string>
+  <string name="redirect-blocked">Redirect blocked. The credential was not forwarded.</string>
+  <string name="invalid-reading">The reading is missing, stale, or invalid. Remaining usage is unknown.</string>
+  <string name="unavailable">No reading was obtained. Remaining usage is unknown.</string>
+</resources>

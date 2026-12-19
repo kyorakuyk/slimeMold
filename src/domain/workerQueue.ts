@@ -168,7 +168,7 @@ export interface RunWorkerQueueOptions {
   executor: WorkerExecutor;
   /** 并发 worker 数；缺省为所有当前可运行任务。 */
   concurrency?: number;
-  /** 每个并发 batch 完成后，把最新状态与新事实交给持久层。 */
+  /** 把派发和每个已观察的任务结果按顺序交给持久层。 */
   onTransition?: (update: { state: WorkerRunQueueState; events: DomainEvent[] }) => Promise<void> | void;
   /** 执行前后记录 Worker side-effect receipt。 */
   sideEffects?: WorkerSideEffectRecorder;
@@ -1338,16 +1338,40 @@ export async function runWorkerQueue(
     // 先把 running lease 写入事实源，再允许 Worker 触碰 worktree/外部副作用。
     await flushTransition();
     await assertDispatchFence();
+    // Workers run concurrently, but snapshot + event publication must be serialized.
+    // In particular, a feedback request is visible while a sibling is still working.
+    // Keep persistence failures out of the executor catch; they aren't Worker failures.
+    let publication = Promise.resolve();
     let terminalizedInBatch = false;
+    const publishResult = (change: () => Promise<void> | void): Promise<void> => {
+      publication = publication.then(async () => {
+        await change();
+        terminalizedInBatch = true;
+        await flushTransition(true);
+      });
+      return publication;
+    };
     const settled = await Promise.allSettled(leases.map(async (lease) => {
       const taskId = lease.task.id;
       let sideEffect: SideEffectRecord | undefined;
+      let result: WorkerExecutionResult;
+      const recordExecutionFailure = async (cause: unknown): Promise<void> => {
+        if (sideEffect && options.sideEffects?.markUnknown) {
+          try {
+            await options.sideEffects.markUnknown(sideEffect, 'worker-execution-failed-before-receipt');
+          } catch {
+            // Preserve the task failure; the journal remains an explicit recovery concern.
+          }
+        }
+        if (options.signal?.aborted) throwIfCancelled();
+        queue.markFailed(taskId, `Worker 执行异常：${errorMessage(cause)}`,
+          new Date().toISOString(), [], undefined, lease.attemptId);
+      };
       try {
         throwIfCancelled();
         const claim = options.sideEffects?.claim
           ? await options.sideEffects.claim(lease)
           : { record: await options.sideEffects?.start(lease), claimed: true };
-        let result: WorkerExecutionResult;
         if (!claim.record) {
           throwIfCancelled();
           result = await options.executor.execute(lease, { signal: options.signal });
@@ -1384,36 +1408,33 @@ export async function runWorkerQueue(
             if (completed.status !== 'receipt') return;
           }
         }
-        if (result.status === 'succeeded') {
-          queue.markSucceeded(taskId, result.evidenceIds ?? [], new Date().toISOString(), result.acceptanceId, lease.attemptId);
-        } else if (result.status === 'waiting-feedback') {
-          if (!result.feedbackRequest) throw new Error('waiting-feedback Worker 结果缺少 FeedbackRequest');
-          queue.markWaitingFeedback(taskId, result.feedbackRequest, new Date().toISOString(), lease.attemptId);
-        } else {
-          queue.markFailed(
-            taskId,
-            result.error ?? 'Worker 未提供失败原因',
-            new Date().toISOString(),
-            result.evidenceIds ?? [],
-            result.acceptanceId,
-            lease.attemptId,
-          );
-        }
-        terminalizedInBatch = true;
       } catch (cause) {
-        if (sideEffect && options.sideEffects?.markUnknown) {
-          try {
-            await options.sideEffects.markUnknown(sideEffect, 'worker-execution-failed-before-receipt');
-          } catch {
-            // Preserve the task failure; the journal remains an explicit recovery concern.
-          }
+        // Do not poison the publication lane on cancellation; a sibling may
+        // already have a receipt that still needs safe finalization.
+        if (options.signal?.aborted) {
+          await recordExecutionFailure(cause);
+          return;
         }
-        if (options.signal?.aborted) throwIfCancelled();
-        queue.markFailed(taskId, `Worker 执行异常：${errorMessage(cause)}`, new Date().toISOString(), [], undefined, lease.attemptId);
-        terminalizedInBatch = true;
+        return publishResult(() => recordExecutionFailure(cause));
       }
+      return publishResult(async () => {
+        const now = new Date().toISOString();
+        try {
+          if (result.status === 'succeeded') {
+            queue.markSucceeded(taskId, result.evidenceIds ?? [], now, result.acceptanceId, lease.attemptId);
+          } else if (result.status === 'waiting-feedback') {
+            if (!result.feedbackRequest) throw new Error('waiting-feedback Worker 结果缺少 FeedbackRequest');
+            queue.markWaitingFeedback(taskId, result.feedbackRequest, now, lease.attemptId);
+          } else {
+            queue.markFailed(taskId, result.error ?? 'Worker 未提供失败原因', now,
+              result.evidenceIds ?? [], result.acceptanceId, lease.attemptId);
+          }
+        } catch (cause) {
+          await recordExecutionFailure(cause);
+        }
+      });
     }));
-    await flushTransition(terminalizedInBatch);
+    if (!terminalizedInBatch) await flushTransition();
     const rejected = settled.find((item): item is PromiseRejectedResult => item.status === 'rejected');
     if (rejected) throw rejected.reason;
     if (options.signal?.aborted && terminalizedInBatch) return queue.snapshot();
